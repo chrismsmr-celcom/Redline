@@ -18,6 +18,10 @@ Trust labels describe source trustworthiness:
 These dimensions must not be collapsed. For example, data may be
 `CONFIDENTIAL + UNTRUSTED`.
 
+## Destination trust and egress
+
+Source trust and destination trust are separate facts. A source marked UNTRUSTED does not automatically mean every destination is untrusted, and a TRUSTED source does not make an external destination safe. Secret egress policy must evaluate the destination explicitly. If destination trust is missing, secret network egress is treated conservatively as untrusted.
+
 ## Taint and provenance
 
 A taint record is expected to identify the data lineage without requiring the raw
