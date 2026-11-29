@@ -1,0 +1,47 @@
+# Architecture
+
+## Current implementation
+
+Redline currently starts as a Rust library workspace. The first crate, `redline-core`,
+contains normalized event types, validation, provenance status, and a deterministic
+policy evaluator. It has no network, storage, telemetry, framework, or LLM dependency.
+
+The core is the single policy decision implementation. Future bindings and the optional
+local service must call this same engine rather than reimplementing policy logic.
+
+## Intended component boundaries
+
+- **Core:** event validation, classification/trust types, policy evaluation, decisions.
+- **Detection:** secret and sensitive-data detectors. Detector output must carry evidence
+  and confidence metadata; it must not silently downgrade classification.
+- **Taint and provenance:** lineage identifiers and transformation edges. Unknown
+  transformations preserve uncertainty; they do not clear taint.
+- **Enforcement:** integration-specific allow, block, or review behavior at a verified
+  enforcement point.
+- **Storage:** customer-selected adapters for SQLite, PostgreSQL, or custom backends.
+- **Telemetry:** customer-configured, asynchronous export with redaction.
+- **Bindings:** native Rust API, stable C ABI, then language bindings.
+- **Local service:** optional loopback service for integrations that cannot load a library.
+
+These are architectural boundaries, not claims that those components already exist.
+
+## Runtime constraints
+
+1. No mandatory cloud endpoint, account, external LLM, or network connection.
+2. No synchronous database write or telemetry export in the decision path.
+3. No raw secret or complete payload persistence by default.
+4. The local service binds to loopback by default and requires authentication.
+5. Storage and telemetry failures must not silently convert a block into an allow.
+6. An integration must declare its observation and enforcement capabilities.
+
+## Decision flow
+
+1. An integration creates a normalized event before a supported operation.
+2. The core validates the event.
+3. Detection and provenance metadata are attached by components that can observe them.
+4. Policy evaluation returns ALLOW, BLOCK, or REVIEW with a stable reason code.
+5. The integration enforces the decision only if it owns a real enforcement point.
+6. Audit persistence and telemetry run outside the critical decision path.
+
+A library cannot intercept arbitrary process, filesystem, or network activity by itself.
+Coverage depends on the integration and operating-system enforcement available.
