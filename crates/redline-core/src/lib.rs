@@ -183,6 +183,32 @@ mod tests {
     }
 
     #[test]
+    fn source_trust_does_not_stand_in_for_destination_trust() {
+        let mut input = event(
+            Classification::Secret,
+            Trust::Untrusted,
+            Operation::NetworkSend,
+            ProvenanceStatus::Preserved,
+        );
+        input.destination_trust = Some(Trust::Trusted);
+        let decision = evaluate(&input).expect("valid event");
+        assert_eq!(decision.action, DecisionAction::Allow);
+    }
+
+    #[test]
+    fn treats_unknown_destination_trust_as_untrusted_for_secret_egress() {
+        let mut input = event(
+            Classification::Secret,
+            Trust::Trusted,
+            Operation::NetworkSend,
+            ProvenanceStatus::Preserved,
+        );
+        input.destination_trust = None;
+        let decision = evaluate(&input).expect("valid event");
+        assert_eq!(decision.action, DecisionAction::Block);
+    }
+
+    #[test]
     fn reviews_unknown_provenance() {
         let input = event(
             Classification::Confidential,
