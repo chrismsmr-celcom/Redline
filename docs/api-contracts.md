@@ -12,7 +12,8 @@ Required fields:
 - `operation`: normalized operation category.
 - `resource`: resource being accessed or acted on.
 - `classification`: confidentiality label.
-- `trust`: independent trust label.
+- `trust`: trust label for the observed source or content.
+- `destination_trust`: optional trust label for the destination; missing destination trust is treated conservatively for secret egress.
 - `provenance`: lineage visibility state.
 
 `destination` is optional because not every operation has a destination.
