@@ -1,0 +1,12 @@
+[package]
+name = "redline-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Core event and policy decision types for Redline"
+
+[dependencies]
+
+[lints]
+workspace = true
