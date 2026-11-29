@@ -1,41 +1,121 @@
 # Redline
 
-**Local-first data protection runtime for AI agents.**
+<p align="center">
+  <strong>Protect the data. Not just the agent.</strong>
+  <br />
+  Local-first data protection runtime for AI coding agents.
+</p>
 
-Redline is being built as an embeddable security runtime for tracking sensitive data,
-evaluating policy, and enforcing decisions at supported AI-agent integration points.
-It is designed to run inside the customer's environment.
+<p align="center">
+  <a href="https://github.com/chrismsmr-celcom/Redline/actions/workflows/ci.yml"><img src="https://github.com/chrismsmr-celcom/Redline/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <img src="https://img.shields.io/badge/language-Rust-orange?logo=rust&logoColor=white" alt="Rust" />
+  <img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache 2.0 license" />
+  <img src="https://img.shields.io/badge/development-early_stage-lightgrey" alt="Early development" />
+  <img src="https://img.shields.io/badge/deployment-local--first-2ea44f" alt="Local first" />
+</p>
 
-The repository is at an early stage. The current implementation is a Rust core with
-normalized event types, input validation, and a small deterministic policy evaluator.
-The broader capabilities described in the architecture documents are planned boundaries,
-not features that should be assumed to exist today.
+Redline is an embeddable security runtime being built to track sensitive data, understand
+where it flows, evaluate security policies, and enforce decisions at supported AI-agent
+integration points.
+
+It is designed to run inside the customer's environment. No mandatory Redline cloud,
+external LLM, or remote policy service.
+
+> **Project status:** early development. The current repository contains the initial Rust
+> core and its deterministic policy evaluator. Integration targets and planned components
+> below are not yet supported releases.
+
+## Why Redline
+
+AI coding agents can read files, call tools, execute commands, and move information between
+systems. Prompt instructions alone are not a reliable security boundary.
+
+Redline is being designed to provide a runtime layer between agents and the operations
+they perform:
+
+- Track sensitive data and its provenance across observable operations.
+- Evaluate the destination before sensitive data leaves a trusted boundary.
+- Apply explicit **ALLOW**, **BLOCK**, or **REVIEW** decisions.
+- Preserve uncertainty when a transformation or data flow cannot be observed.
+- Keep policy evaluation and customer data inside the customer's environment.
 
 ## Design principles
 
-- **Customer-controlled execution:** no mandatory Redline cloud, account, or external LLM.
-- **Library-first:** the security engine is embedded by integrations; a local service is
-  optional for integrations that cannot load the library.
-- **Data minimization:** raw secrets and complete payloads are not persisted or exported
-  by default.
-- **Explicit uncertainty:** unknown provenance does not erase taint or become an implicit
-  allow.
-- **Honest coverage:** enforcement is claimed only where an integration has a verified
-  interception point.
-- **One decision engine:** bindings and services call the same core policy implementation.
+| Principle | What it means |
+| --- | --- |
+| Local-first | No mandatory cloud account, hosted database, or external LLM. |
+| Library-first | Embed the core directly; use an optional local service when needed. |
+| Data minimization | No raw secrets or complete payloads persisted by default. |
+| Explicit provenance | Unknown lineage never silently clears taint. |
+| Verifiable enforcement | Claim blocking only where an integration has a real enforcement point. |
+| One security engine | Native bindings and the local service use the same policy engine. |
+
+## Integration targets
+
+The following ecosystems are **planned integration targets**, not currently supported
+integrations. Each adapter will need documented observation and enforcement coverage.
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Claude_Code-planned-6B5B95?logo=anthropic&logoColor=white" alt="Claude Code planned" />
+  <img src="https://img.shields.io/badge/OpenAI_Codex-planned-555555?logo=openai&logoColor=white" alt="OpenAI Codex planned" />
+  <img src="https://img.shields.io/badge/Cursor-planned-222222?logo=cursor&logoColor=white" alt="Cursor planned" />
+  <img src="https://img.shields.io/badge/MCP-planned-444444?logo=modelcontextprotocol&logoColor=white" alt="MCP planned" />
+</p>
+
+## How it fits
+
+```text
+       AI agent
+          |
+          v
+  Supported integration
+          |
+          v
+  +---------------------+
+  |   Redline runtime   |
+  |                     |
+  |  Event validation   |
+  |  Detection          |
+  |  Taint & provenance |
+  |  Policy evaluation  |
+  +---------------------+
+          |
+          v
+   ALLOW / BLOCK / REVIEW
+          |
+          v
+   Enforced operation
+   (where supported)
+```
+
+This is the intended architecture. Detection, persistent provenance, storage adapters,
+bindings, and agent integrations are still under development.
 
 ## Current implementation
 
-- Rust workspace and `redline-core` crate
-- Normalized agent event model
-- Separate confidentiality and trust dimensions
-- Provenance status model
-- Deterministic ALLOW / BLOCK / REVIEW decisions
-- Unit tests and GitHub Actions checks
+- Rust workspace and `redline-core` crate.
+- Normalized agent event model.
+- Separate confidentiality and trust dimensions.
+- Separate source and destination trust fields.
+- Provenance visibility states.
+- Deterministic `ALLOW`, `BLOCK`, and `REVIEW` decisions.
+- Unit tests for secret egress, destination trust, unknown provenance, and event validation.
+- GitHub Actions checks for formatting, linting, tests, and Rust documentation.
 
-Not implemented yet: secret-detection pipeline, persistent taint graph, SQLite or
-PostgreSQL adapters, telemetry exporters, language bindings, local service, and agent
-framework integrations.
+### Planned components
+
+| Component | Status |
+| --- | --- |
+| Rust core and decision model | Initial implementation |
+| Secret detection pipeline | Planned |
+| Taint propagation and provenance graph | Planned |
+| SQLite and PostgreSQL adapters | Planned |
+| Custom storage interface | Planned |
+| Python and Node.js bindings | Planned |
+| Stable C ABI | Planned |
+| Optional local service | Planned |
+| MCP and coding-agent adapters | Planned |
+| Customer-configured telemetry / OTLP | Planned |
 
 ## Quick start
 
@@ -47,14 +127,12 @@ cd Redline
 cargo test --workspace
 ```
 
-## Documentation
+The current command runs the core test suite. It does not install an agent integration or
+enable system-wide interception.
 
-- [Architecture](docs/architecture.md)
-- [Security model](docs/security-model.md)
-- [Testing strategy](docs/testing.md)
-- [Architecture decision records](docs/adr/)
+## Development
 
-## Development checks
+Run the complete local checks before submitting a change:
 
 ```sh
 cargo fmt --all -- --check
@@ -63,10 +141,28 @@ cargo test --workspace
 cargo doc --workspace --no-deps
 ```
 
+Every security-sensitive feature should include unit tests, adversarial tests where
+applicable, and documentation in the same change.
+
+## Documentation
+
+- [Architecture](docs/architecture.md)
+- [Security model](docs/security-model.md)
+- [API contracts](docs/api-contracts.md)
+- [Storage design](docs/storage.md)
+- [Telemetry](docs/telemetry.md)
+- [Integration model](docs/integrations.md)
+- [Testing strategy](docs/testing.md)
+- [Architecture decision records](docs/adr/)
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development checks and contribution guidance.
+
 ## Security
 
-Do not submit real credentials, secrets, customer data, or sensitive payloads in issues
-or pull requests. See [SECURITY.md](SECURITY.md) for reporting guidance.
+Do not submit real credentials, secrets, customer data, or sensitive payloads in issues or
+pull requests. See [SECURITY.md](SECURITY.md) for vulnerability reporting guidance.
 
 ## License
 
