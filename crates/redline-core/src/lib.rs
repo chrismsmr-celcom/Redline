@@ -52,6 +52,7 @@ pub struct AgentEvent {
     pub destination: Option<String>,
     pub classification: Classification,
     pub trust: Trust,
+    pub destination_trust: Option<Trust>,
     pub provenance: ProvenanceStatus,
 }
 
@@ -124,7 +125,7 @@ pub fn evaluate(event: &AgentEvent) -> Result<Decision, ValidationError> {
         (DecisionAction::Block, ReasonCode::MaliciousSource)
     } else if event.operation == Operation::NetworkSend
         && event.classification == Classification::Secret
-        && event.trust != Trust::Trusted
+        && event.destination_trust != Some(Trust::Trusted)
     {
         (
             DecisionAction::Block,
@@ -163,6 +164,7 @@ mod tests {
             destination: Some("https://example.invalid".into()),
             classification,
             trust,
+            destination_trust: Some(Trust::Untrusted),
             provenance,
         }
     }
