@@ -22,8 +22,9 @@ It is designed to run inside the customer's environment. No mandatory Redline cl
 external LLM, or remote policy service.
 
 > **Project status:** early development. The current repository contains the initial Rust
-> core and its deterministic policy evaluator. Integration targets and planned components
-> below are not yet supported releases.
+> core, deterministic policy evaluator, in-memory taint/provenance registry, and a
+> versioned metadata-only storage contract. Persistent storage adapters and integrations
+> are not yet implemented.
 
 ## Why Redline
 
@@ -99,7 +100,10 @@ bindings, and agent integrations are still under development.
 - Separate source and destination trust fields.
 - Provenance visibility states.
 - Deterministic `ALLOW`, `BLOCK`, and `REVIEW` decisions.
-- Unit tests for secret egress, destination trust, unknown provenance, and event validation.
+- In-memory taint propagation and provenance graph.
+- Versioned metadata-only taint snapshots with validation and restoration.
+- Storage adapter contract with atomic commit and revision-conflict semantics.
+- Unit tests for propagation, lineage, snapshot validation, and event/policy behavior.
 - GitHub Actions checks for formatting, linting, tests, and Rust documentation.
 
 ### Planned components
@@ -107,15 +111,16 @@ bindings, and agent integrations are still under development.
 | Component | Status |
 | --- | --- |
 | Rust core and decision model | Initial implementation |
+| In-memory taint propagation and provenance | Implemented |
+| Versioned snapshot and storage contract | Implemented |
 | Secret detection pipeline | Planned |
-| Taint propagation and provenance graph | Planned |
-| SQLite and PostgreSQL adapters | Planned |
-| Custom storage interface | Planned |
+| SQLite adapter | Planned |
+| PostgreSQL adapter | Planned |
+| Custom storage backend implementations | Planned |
 | Python and Node.js bindings | Planned |
 | Stable C ABI | Planned |
 | Optional local service | Planned |
 | MCP and coding-agent adapters | Planned |
-| Customer-configured telemetry / OTLP | Planned |
 
 ## Quick start
 
