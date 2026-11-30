@@ -23,8 +23,8 @@ external LLM, or remote policy service.
 
 > **Project status:** early development. The current repository contains the initial Rust
 > core, deterministic policy evaluator, in-memory taint/provenance registry, and a
-> versioned metadata-only storage contract. Persistent storage adapters and integrations
-> are not yet implemented.
+> versioned metadata-only storage contract, and a SQLite persistence adapter. Agent
+> integrations and PostgreSQL storage are not yet implemented.
 
 ## Why Redline
 
@@ -103,6 +103,7 @@ bindings, and agent integrations are still under development.
 - In-memory taint propagation and provenance graph.
 - Versioned metadata-only taint snapshots with validation and restoration.
 - Storage adapter contract with atomic commit and revision-conflict semantics.
+- SQLite adapter with WAL, durable commits, restart recovery, and revision compare-and-swap.
 - Unit tests for propagation, lineage, snapshot validation, and event/policy behavior.
 - GitHub Actions checks for formatting, linting, tests, and Rust documentation.
 
@@ -114,7 +115,7 @@ bindings, and agent integrations are still under development.
 | In-memory taint propagation and provenance | Implemented |
 | Versioned snapshot and storage contract | Implemented |
 | Secret detection pipeline | Planned |
-| SQLite adapter | Planned |
+| SQLite adapter | Implemented |
 | PostgreSQL adapter | Planned |
 | Custom storage backend implementations | Planned |
 | Python and Node.js bindings | Planned |
