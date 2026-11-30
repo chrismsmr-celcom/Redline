@@ -257,6 +257,190 @@ pub enum TaintError {
     NoParents,
     DuplicateTaintId,
     UnknownParent(TaintId),
+    UnsupportedSnapshotVersion,
+    MissingSnapshotChild(TaintId),
+    DuplicateProvenanceChild(TaintId),
+    InvalidProvenanceEdge,
+    CyclicProvenance,
+    TaintDowngrade,
+}
+
+/// Version of the persisted taint/provenance snapshot format.
+pub const CURRENT_TAINT_SNAPSHOT_SCHEMA_VERSION: u16 = 1;
+
+/// Complete metadata-only state required to restore a taint registry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaintSnapshot {
+    pub schema_version: u16,
+    /// Records are sorted by stable taint ID when produced by the registry.
+    pub records: Vec<TaintRecord>,
+    /// Edges retain insertion order to preserve observed lineage chronology.
+    pub edges: Vec<ProvenanceEdge>,
+}
+
+impl TaintSnapshot {
+    /// Validate identifiers and graph references before accepting stored state.
+    pub fn validate(&self) -> Result<(), TaintError> {
+        if self.schema_version != CURRENT_TAINT_SNAPSHOT_SCHEMA_VERSION {
+            return Err(TaintError::UnsupportedSnapshotVersion);
+        }
+
+        let mut ids = std::collections::HashSet::with_capacity(self.records.len());
+        for record in &self.records {
+            if record.id.0.trim().is_empty() {
+                return Err(TaintError::EmptyIdentifier);
+            }
+            if record.source.trim().is_empty() {
+                return Err(TaintError::EmptySource);
+            }
+            if record.owner_agent_id.trim().is_empty() {
+                return Err(TaintError::EmptyAgentId);
+            }
+            if !ids.insert(record.id.clone()) {
+                return Err(TaintError::DuplicateTaintId);
+            }
+        }
+
+        let mut children = std::collections::HashSet::with_capacity(self.edges.len());
+        let mut outgoing: std::collections::HashMap<TaintId, Vec<TaintId>> =
+            std::collections::HashMap::new();
+        let mut indegree: std::collections::HashMap<TaintId, usize> =
+            ids.iter().cloned().map(|id| (id, 0)).collect();
+
+        for edge in &self.edges {
+            if edge.parents.is_empty() || edge.agent_id.trim().is_empty() {
+                return Err(TaintError::InvalidProvenanceEdge);
+            }
+            if !ids.contains(&edge.child) {
+                return Err(TaintError::MissingSnapshotChild(edge.child.clone()));
+            }
+            if !children.insert(edge.child.clone()) {
+                return Err(TaintError::DuplicateProvenanceChild(edge.child.clone()));
+            }
+
+            let mut parents = std::collections::HashSet::with_capacity(edge.parents.len());
+            for parent in &edge.parents {
+                if !ids.contains(parent) || parent == &edge.child || !parents.insert(parent.clone())
+                {
+                    return Err(TaintError::InvalidProvenanceEdge);
+                }
+                outgoing
+                    .entry(parent.clone())
+                    .or_default()
+                    .push(edge.child.clone());
+                *indegree.get_mut(&edge.child).expect("child exists") += 1;
+            }
+
+            let expected_status = match edge.transformation {
+                Transformation::Unknown => ProvenanceStatus::Unknown,
+                Transformation::Derive => ProvenanceStatus::Partial,
+                _ => ProvenanceStatus::Preserved,
+            };
+            if edge.status != expected_status {
+                return Err(TaintError::InvalidProvenanceEdge);
+            }
+
+            let child = self
+                .records
+                .iter()
+                .find(|record| record.id == edge.child)
+                .expect("child was checked above");
+            let parent_records: Vec<_> = edge
+                .parents
+                .iter()
+                .map(|parent| {
+                    self.records
+                        .iter()
+                        .find(|record| record.id == *parent)
+                        .expect("parent was checked above")
+                })
+                .collect();
+            let expected_classification = parent_records
+                .iter()
+                .map(|record| record.classification)
+                .max()
+                .expect("edge parents are non-empty");
+            let expected_trust = if parent_records
+                .iter()
+                .any(|record| record.trust == Trust::Malicious)
+            {
+                Trust::Malicious
+            } else if parent_records
+                .iter()
+                .any(|record| record.trust == Trust::Untrusted)
+            {
+                Trust::Untrusted
+            } else {
+                Trust::Trusted
+            };
+            let trust_was_weakened = match expected_trust {
+                Trust::Trusted => false,
+                Trust::Untrusted => child.trust == Trust::Trusted,
+                Trust::Malicious => child.trust != Trust::Malicious,
+            };
+            if child.classification < expected_classification || trust_was_weakened {
+                return Err(TaintError::TaintDowngrade);
+            }
+        }
+
+        let mut ready: std::collections::VecDeque<_> = indegree
+            .iter()
+            .filter_map(|(id, degree)| (*degree == 0).then_some(id.clone()))
+            .collect();
+        let mut visited = 0;
+        while let Some(parent) = ready.pop_front() {
+            visited += 1;
+            if let Some(children) = outgoing.get(&parent) {
+                for child in children {
+                    let degree = indegree.get_mut(child).expect("child exists");
+                    *degree -= 1;
+                    if *degree == 0 {
+                        ready.push_back(child.clone());
+                    }
+                }
+            }
+        }
+        if visited != self.records.len() {
+            return Err(TaintError::CyclicProvenance);
+        }
+        Ok(())
+    }
+}
+
+/// A versioned, complete snapshot returned by a storage adapter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredTaintSnapshot {
+    /// Monotonically increasing storage revision. Revision zero means no commit yet.
+    pub revision: u64,
+    pub snapshot: TaintSnapshot,
+}
+
+/// Storage contract errors. Backend-specific failures remain opaque to the core.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TaintStorageError {
+    RevisionConflict { expected: u64, actual: u64 },
+    InvalidSnapshot(TaintError),
+    Backend(String),
+}
+
+/// Adapter contract for durable taint/provenance state.
+///
+/// Implementations must commit the complete snapshot atomically, validate it before
+/// writing, and compare the expected revision in the same transaction as the write.
+/// A conflict must leave the previously stored state unchanged. Implementations must
+/// store metadata only; raw payloads and secret contents are outside this contract.
+pub trait TaintStorage {
+    /// Load the latest committed snapshot, or return no value when the store is empty.
+    fn load(&self) -> Result<Option<StoredTaintSnapshot>, TaintStorageError>;
+
+    /// Atomically replace the snapshot if the current revision matches expected_revision.
+    ///
+    /// Use revision zero for the first commit. On success, return the new revision.
+    fn commit(
+        &mut self,
+        expected_revision: u64,
+        snapshot: &TaintSnapshot,
+    ) -> Result<u64, TaintStorageError>;
 }
 
 /// Deterministic in-memory taint and provenance registry.
@@ -384,6 +568,31 @@ impl TaintRegistry {
         Ok(PropagationResult {
             record,
             provenance: status,
+        })
+    }
+
+    /// Export a deterministic metadata-only snapshot for a storage adapter.
+    pub fn snapshot(&self) -> TaintSnapshot {
+        let mut records: Vec<_> = self.records.values().cloned().collect();
+        records.sort_by(|left, right| left.id.0.cmp(&right.id.0));
+        TaintSnapshot {
+            schema_version: CURRENT_TAINT_SNAPSHOT_SCHEMA_VERSION,
+            records,
+            edges: self.edges.clone(),
+        }
+    }
+
+    /// Restore a registry only from a structurally valid snapshot.
+    pub fn from_snapshot(snapshot: TaintSnapshot) -> Result<Self, TaintError> {
+        snapshot.validate()?;
+        let records = snapshot
+            .records
+            .into_iter()
+            .map(|record| (record.id.clone(), record))
+            .collect();
+        Ok(Self {
+            records,
+            edges: snapshot.edges,
         })
     }
 
@@ -574,6 +783,206 @@ mod tests {
             Trust::Trusted,
         ));
         assert_eq!(result, Err(TaintError::DuplicateTaintId));
+    }
+
+    #[test]
+    fn snapshot_round_trip_preserves_records_and_lineage() {
+        let mut registry = TaintRegistry::default();
+        registry
+            .register_source(source_record(
+                "secret-1",
+                Classification::Secret,
+                Trust::Untrusted,
+            ))
+            .unwrap();
+        registry
+            .propagate(
+                TaintId("copy-1".into()),
+                &[TaintId("secret-1".into())],
+                Transformation::Copy,
+                "agent-b",
+                1_764_000_000_100,
+            )
+            .unwrap();
+
+        let snapshot = registry.snapshot();
+        snapshot.validate().unwrap();
+        let restored = TaintRegistry::from_snapshot(snapshot.clone()).unwrap();
+
+        assert_eq!(restored.snapshot(), snapshot);
+        assert_eq!(
+            restored
+                .get(&TaintId("copy-1".into()))
+                .unwrap()
+                .classification,
+            Classification::Secret
+        );
+        assert_eq!(restored.edges().len(), 1);
+    }
+
+    #[test]
+    fn snapshot_records_are_sorted_for_deterministic_exports() {
+        let mut registry = TaintRegistry::default();
+        registry
+            .register_source(source_record(
+                "z-source",
+                Classification::Public,
+                Trust::Trusted,
+            ))
+            .unwrap();
+        registry
+            .register_source(source_record(
+                "a-source",
+                Classification::Internal,
+                Trust::Trusted,
+            ))
+            .unwrap();
+
+        let snapshot = registry.snapshot();
+        assert_eq!(snapshot.records[0].id, TaintId("a-source".into()));
+        assert_eq!(snapshot.records[1].id, TaintId("z-source".into()));
+    }
+
+    #[test]
+    fn snapshot_rejects_unknown_parent_references() {
+        let mut registry = TaintRegistry::default();
+        registry
+            .register_source(source_record(
+                "source-1",
+                Classification::Secret,
+                Trust::Trusted,
+            ))
+            .unwrap();
+        registry
+            .propagate(
+                TaintId("child-1".into()),
+                &[TaintId("source-1".into())],
+                Transformation::Copy,
+                "agent-b",
+                1_764_000_000_100,
+            )
+            .unwrap();
+        let mut snapshot = registry.snapshot();
+        snapshot.edges[0].parents[0] = TaintId("missing".into());
+
+        assert!(matches!(
+            TaintRegistry::from_snapshot(snapshot),
+            Err(TaintError::InvalidProvenanceEdge)
+        ));
+    }
+
+    #[test]
+    fn snapshot_rejects_cycles() {
+        let mut registry = TaintRegistry::default();
+        registry
+            .register_source(source_record(
+                "source-1",
+                Classification::Secret,
+                Trust::Trusted,
+            ))
+            .unwrap();
+        registry
+            .propagate(
+                TaintId("child-1".into()),
+                &[TaintId("source-1".into())],
+                Transformation::Copy,
+                "agent-b",
+                1_764_000_000_100,
+            )
+            .unwrap();
+        registry
+            .propagate(
+                TaintId("child-2".into()),
+                &[TaintId("child-1".into())],
+                Transformation::Copy,
+                "agent-b",
+                1_764_000_000_200,
+            )
+            .unwrap();
+        let mut snapshot = registry.snapshot();
+        snapshot.edges[0].parents[0] = TaintId("child-2".into());
+
+        assert!(matches!(
+            TaintRegistry::from_snapshot(snapshot),
+            Err(TaintError::CyclicProvenance)
+        ));
+    }
+
+    #[test]
+    fn snapshot_rejects_classification_downgrades() {
+        let mut registry = TaintRegistry::default();
+        registry
+            .register_source(source_record(
+                "secret-source",
+                Classification::Secret,
+                Trust::Trusted,
+            ))
+            .unwrap();
+        registry
+            .propagate(
+                TaintId("child-1".into()),
+                &[TaintId("secret-source".into())],
+                Transformation::Copy,
+                "agent-b",
+                1_764_000_000_100,
+            )
+            .unwrap();
+        let mut snapshot = registry.snapshot();
+        snapshot
+            .records
+            .iter_mut()
+            .find(|record| record.id == TaintId("child-1".into()))
+            .unwrap()
+            .classification = Classification::Public;
+
+        assert!(matches!(
+            TaintRegistry::from_snapshot(snapshot),
+            Err(TaintError::TaintDowngrade)
+        ));
+    }
+
+    #[test]
+    fn snapshot_rejects_trust_downgrades() {
+        let mut registry = TaintRegistry::default();
+        registry
+            .register_source(source_record(
+                "untrusted-source",
+                Classification::Internal,
+                Trust::Untrusted,
+            ))
+            .unwrap();
+        registry
+            .propagate(
+                TaintId("child-1".into()),
+                &[TaintId("untrusted-source".into())],
+                Transformation::Copy,
+                "agent-b",
+                1_764_000_000_100,
+            )
+            .unwrap();
+        let mut snapshot = registry.snapshot();
+        snapshot
+            .records
+            .iter_mut()
+            .find(|record| record.id == TaintId("child-1".into()))
+            .unwrap()
+            .trust = Trust::Trusted;
+
+        assert!(matches!(
+            TaintRegistry::from_snapshot(snapshot),
+            Err(TaintError::TaintDowngrade)
+        ));
+    }
+
+    #[test]
+    fn snapshot_rejects_unsupported_versions() {
+        let registry = TaintRegistry::default();
+        let mut snapshot = registry.snapshot();
+        snapshot.schema_version += 1;
+        assert!(matches!(
+            TaintRegistry::from_snapshot(snapshot),
+            Err(TaintError::UnsupportedSnapshotVersion)
+        ));
     }
 
     fn event(

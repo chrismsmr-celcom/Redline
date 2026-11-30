@@ -2,9 +2,10 @@
 
 ## Current implementation
 
-Redline currently starts as a Rust library workspace. The first crate, `redline-core`,
-contains normalized event types, validation, a deterministic policy evaluator, and an
-in-memory taint/provenance registry. It has no network, storage, telemetry, framework, or LLM dependency.
+Redline currently starts as a Rust library workspace. The `redline-core` crate contains
+normalized event types, validation, a deterministic policy evaluator, an in-memory
+taint/provenance registry, and a versioned metadata-only snapshot/storage contract. It has
+no network, persistent storage backend, telemetry, framework, or LLM dependency.
 
 The core is the single policy decision implementation. Future bindings and the optional
 local service must call this same engine rather than reimplementing policy logic.
@@ -16,14 +17,16 @@ local service must call this same engine rather than reimplementing policy logic
   operation, resource, destination, and provenance metadata.
 - **Detection:** secret and sensitive-data detectors. Detector output must carry evidence
   and confidence metadata; it must not silently downgrade classification.
-- **Taint and provenance:** the core now includes a deterministic in-memory registry,
-  stable caller-supplied taint IDs, source records, and parent-to-child transformation
-  edges. Multi-parent propagation takes the maximum confidentiality and least-trusted
-  trust value independently. Unknown transformations retain taint and mark lineage
-  UNKNOWN; derivations retain taint and mark lineage PARTIAL.
+- **Taint and provenance:** deterministic in-memory registry, stable caller-supplied taint IDs,
+  source records, and parent-to-child transformation edges. Multi-parent propagation takes
+  the maximum confidentiality and least-trusted trust value independently. Unknown
+  transformations retain taint and mark lineage UNKNOWN; derivations retain taint and mark
+  lineage PARTIAL.
+- **Storage contract:** versioned metadata-only snapshots, structural graph validation,
+  optimistic revision checks, and an atomic commit requirement. No storage backend exists yet.
 - **Enforcement:** integration-specific allow, block, or review behavior at a verified
   enforcement point.
-- **Storage:** customer-selected adapters for SQLite, PostgreSQL, or custom backends.
+- **Storage adapters:** planned SQLite, PostgreSQL, and customer-defined backends.
 - **Telemetry:** customer-configured, asynchronous export with redaction.
 - **Bindings:** native Rust API, stable C ABI, then language bindings.
 - **Local service:** optional loopback service for integrations that cannot load a library.
