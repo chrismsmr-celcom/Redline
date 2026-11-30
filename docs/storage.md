@@ -27,6 +27,10 @@ Adapters must validate snapshots before writing. Validation rejects unsupported 
 versions, duplicate IDs, missing graph references, duplicate parents or children, invalid
 transformation/status combinations, and cyclic provenance graphs.
 
+Validation rejects unsupported snapshot versions, duplicate IDs, missing graph references, duplicate parents or children, invalid transformation/status combinations, cyclic lineage, and any child record whose classification or trust is weaker than its parent-derived value.
+
+See [ADR 0002](adr/0002-versioned-taint-storage.md) for the architectural decision.
+
 ## Persisted data
 
 The default persisted record set is limited to:
