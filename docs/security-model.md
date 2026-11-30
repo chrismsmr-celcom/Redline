@@ -37,9 +37,12 @@ Initial transformation vocabulary:
 - Derive
 - Transfer
 
-Lineage states are PRESERVED, PARTIAL, UNKNOWN, and LOST. An unsupported or
-unobservable transformation must not erase taint. Redline must report uncertainty
-rather than claim semantic tracking it cannot prove.
+Lineage states are PRESERVED, PARTIAL, UNKNOWN, and LOST. PRESERVED may proceed to
+normal policy evaluation. PARTIAL, UNKNOWN, and LOST lineage require REVIEW in the
+initial policy engine; an integration must pause or reject the operation until an
+authorized approval is received. An unsupported or unobservable transformation must
+not erase taint. Redline must report uncertainty rather than claim semantic tracking
+it cannot prove.
 
 ## Enforcement semantics
 
