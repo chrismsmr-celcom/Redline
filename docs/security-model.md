@@ -37,8 +37,13 @@ Initial transformation vocabulary:
 - Derive
 - Transfer
 
-Lineage states are PRESERVED, PARTIAL, UNKNOWN, and LOST. PRESERVED may proceed to
-normal policy evaluation. PARTIAL, UNKNOWN, and LOST lineage require REVIEW in the
+Lineage states are PRESERVED, PARTIAL, UNKNOWN, and LOST. The current in-memory
+registry propagates the most sensitive parent classification and the least trustworthy
+parent trust independently. COPY, READ, WRITE, CONCATENATE, ENCODE, DECODE,
+SERIALIZE, DESERIALIZE, and TRANSFER retain PRESERVED lineage; DERIVE retains taint
+but marks lineage PARTIAL; UNKNOWN retains taint and marks lineage UNKNOWN. The
+registry stores identifiers and metadata only, never payloads. PRESERVED may proceed
+to normal policy evaluation. PARTIAL, UNKNOWN, and LOST lineage require REVIEW in the
 initial policy engine; an integration must pause or reject the operation until an
 authorized approval is received. An unsupported or unobservable transformation must
 not erase taint. Redline must report uncertainty rather than claim semantic tracking
