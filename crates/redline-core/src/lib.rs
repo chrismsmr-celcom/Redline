@@ -262,6 +262,7 @@ pub enum TaintError {
     DuplicateProvenanceChild(TaintId),
     InvalidProvenanceEdge,
     CyclicProvenance,
+    TaintDowngrade,
 }
 
 /// Version of the persisted taint/provenance snapshot format.
@@ -336,6 +337,43 @@ impl TaintSnapshot {
             };
             if edge.status != expected_status {
                 return Err(TaintError::InvalidProvenanceEdge);
+            }
+
+            let child = self
+                .records
+                .iter()
+                .find(|record| record.id == edge.child)
+                .expect("child was checked above");
+            let parent_records: Vec<_> = edge
+                .parents
+                .iter()
+                .map(|parent| {
+                    self.records
+                        .iter()
+                        .find(|record| record.id == *parent)
+                        .expect("parent was checked above")
+                })
+                .collect();
+            let expected_classification = parent_records
+                .iter()
+                .map(|record| record.classification)
+                .max()
+                .expect("edge parents are non-empty");
+            let expected_trust = if parent_records
+                .iter()
+                .any(|record| record.trust == Trust::Malicious)
+            {
+                Trust::Malicious
+            } else if parent_records
+                .iter()
+                .any(|record| record.trust == Trust::Untrusted)
+            {
+                Trust::Untrusted
+            } else {
+                Trust::Trusted
+            };
+            if child.classification != expected_classification || child.trust != expected_trust {
+                return Err(TaintError::TaintDowngrade);
             }
         }
 
@@ -849,6 +887,72 @@ mod tests {
         assert!(matches!(
             TaintRegistry::from_snapshot(snapshot),
             Err(TaintError::CyclicProvenance)
+        ));
+    }
+
+    #[test]
+    fn snapshot_rejects_classification_downgrades() {
+        let mut registry = TaintRegistry::default();
+        registry
+            .register_source(source_record(
+                "secret-source",
+                Classification::Secret,
+                Trust::Trusted,
+            ))
+            .unwrap();
+        registry
+            .propagate(
+                TaintId("child-1".into()),
+                &[TaintId("secret-source".into())],
+                Transformation::Copy,
+                "agent-b",
+                1_764_000_000_100,
+            )
+            .unwrap();
+        let mut snapshot = registry.snapshot();
+        snapshot
+            .records
+            .iter_mut()
+            .find(|record| record.id == TaintId("child-1".into()))
+            .unwrap()
+            .classification = Classification::Public;
+
+        assert!(matches!(
+            TaintRegistry::from_snapshot(snapshot),
+            Err(TaintError::TaintDowngrade)
+        ));
+    }
+
+    #[test]
+    fn snapshot_rejects_trust_downgrades() {
+        let mut registry = TaintRegistry::default();
+        registry
+            .register_source(source_record(
+                "untrusted-source",
+                Classification::Internal,
+                Trust::Untrusted,
+            ))
+            .unwrap();
+        registry
+            .propagate(
+                TaintId("child-1".into()),
+                &[TaintId("untrusted-source".into())],
+                Transformation::Copy,
+                "agent-b",
+                1_764_000_000_100,
+            )
+            .unwrap();
+        let mut snapshot = registry.snapshot();
+        snapshot
+            .records
+            .iter_mut()
+            .find(|record| record.id == TaintId("child-1".into()))
+            .unwrap()
+            .trust = Trust::Trusted;
+
+        assert!(matches!(
+            TaintRegistry::from_snapshot(snapshot),
+            Err(TaintError::TaintDowngrade)
         ));
     }
 
