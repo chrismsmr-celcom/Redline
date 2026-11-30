@@ -257,6 +257,114 @@ pub enum TaintError {
     NoParents,
     DuplicateTaintId,
     UnknownParent(TaintId),
+    UnsupportedSnapshotVersion,
+    MissingSnapshotChild(TaintId),
+    DuplicateProvenanceChild(TaintId),
+    InvalidProvenanceEdge,
+}
+
+/// Version of the persisted taint/provenance snapshot format.
+pub const CURRENT_TAINT_SNAPSHOT_SCHEMA_VERSION: u16 = 1;
+
+/// Complete metadata-only state required to restore a taint registry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaintSnapshot {
+    pub schema_version: u16,
+    /// Records are sorted by stable taint ID when produced by the registry.
+    pub records: Vec<TaintRecord>,
+    /// Edges retain insertion order to preserve observed lineage chronology.
+    pub edges: Vec<ProvenanceEdge>,
+}
+
+impl TaintSnapshot {
+    /// Validate identifiers and graph references before accepting stored state.
+    pub fn validate(&self) -> Result<(), TaintError> {
+        if self.schema_version != CURRENT_TAINT_SNAPSHOT_SCHEMA_VERSION {
+            return Err(TaintError::UnsupportedSnapshotVersion);
+        }
+
+        let mut ids = std::collections::HashSet::with_capacity(self.records.len());
+        for record in &self.records {
+            if record.id.0.trim().is_empty() {
+                return Err(TaintError::EmptyIdentifier);
+            }
+            if record.source.trim().is_empty() {
+                return Err(TaintError::EmptySource);
+            }
+            if record.owner_agent_id.trim().is_empty() {
+                return Err(TaintError::EmptyAgentId);
+            }
+            if !ids.insert(record.id.clone()) {
+                return Err(TaintError::DuplicateTaintId);
+            }
+        }
+
+        let mut children = std::collections::HashSet::with_capacity(self.edges.len());
+        for edge in &self.edges {
+            if edge.parents.is_empty() || edge.agent_id.trim().is_empty() {
+                return Err(TaintError::InvalidProvenanceEdge);
+            }
+            if !ids.contains(&edge.child) {
+                return Err(TaintError::MissingSnapshotChild(edge.child.clone()));
+            }
+            if !children.insert(edge.child.clone()) {
+                return Err(TaintError::DuplicateProvenanceChild(edge.child.clone()));
+            }
+
+            let mut parents = std::collections::HashSet::with_capacity(edge.parents.len());
+            for parent in &edge.parents {
+                if !ids.contains(parent) || parent == &edge.child || !parents.insert(parent) {
+                    return Err(TaintError::InvalidProvenanceEdge);
+                }
+            }
+
+            let expected_status = match edge.transformation {
+                Transformation::Unknown => ProvenanceStatus::Unknown,
+                Transformation::Derive => ProvenanceStatus::Partial,
+                _ => ProvenanceStatus::Preserved,
+            };
+            if edge.status != expected_status {
+                return Err(TaintError::InvalidProvenanceEdge);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A versioned, complete snapshot returned by a storage adapter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredTaintSnapshot {
+    /// Monotonically increasing storage revision. Revision zero means no commit yet.
+    pub revision: u64,
+    pub snapshot: TaintSnapshot,
+}
+
+/// Storage contract errors. Backend-specific failures remain opaque to the core.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TaintStorageError {
+    RevisionConflict { expected: u64, actual: u64 },
+    InvalidSnapshot(TaintError),
+    Backend(String),
+}
+
+/// Adapter contract for durable taint/provenance state.
+///
+/// Implementations must commit the complete snapshot atomically, validate it before
+/// writing, and compare the expected revision in the same transaction as the write.
+/// A conflict must leave the previously stored state unchanged. Implementations must
+/// store metadata only; raw payloads and secret contents are outside this contract.
+pub trait TaintStorage {
+    /// Load the latest committed snapshot, or return no value when the store is empty.
+    fn load(&self) -> Result<Option<StoredTaintSnapshot>, TaintStorageError>;
+
+    /// Atomically replace the snapshot if the current revision matches expected_revision.
+    ///
+    /// Use revision zero for the first commit. On success, return the new revision.
+    fn commit(
+        &mut self,
+        expected_revision: u64,
+        snapshot: &TaintSnapshot,
+    ) -> Result<u64, TaintStorageError>;
 }
 
 /// Deterministic in-memory taint and provenance registry.
@@ -384,6 +492,31 @@ impl TaintRegistry {
         Ok(PropagationResult {
             record,
             provenance: status,
+        })
+    }
+
+    /// Export a deterministic metadata-only snapshot for a storage adapter.
+    pub fn snapshot(&self) -> TaintSnapshot {
+        let mut records: Vec<_> = self.records.values().cloned().collect();
+        records.sort_by(|left, right| left.id.0.cmp(&right.id.0));
+        TaintSnapshot {
+            schema_version: CURRENT_TAINT_SNAPSHOT_SCHEMA_VERSION,
+            records,
+            edges: self.edges.clone(),
+        }
+    }
+
+    /// Restore a registry only from a structurally valid snapshot.
+    pub fn from_snapshot(snapshot: TaintSnapshot) -> Result<Self, TaintError> {
+        snapshot.validate()?;
+        let records = snapshot
+            .records
+            .into_iter()
+            .map(|record| (record.id.clone(), record))
+            .collect();
+        Ok(Self {
+            records,
+            edges: snapshot.edges,
         })
     }
 
