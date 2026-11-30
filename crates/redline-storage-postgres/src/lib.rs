@@ -4,7 +4,7 @@
 //! remains synchronous and database-independent.
 
 use native_tls::TlsConnector;
-use postgres::{Client, NoTls};
+use postgres::Client;
 use postgres_native_tls::MakeTlsConnector;
 use redline_core::{
     Classification, ProvenanceEdge, ProvenanceStatus, StoredTaintSnapshot, TaintId,
