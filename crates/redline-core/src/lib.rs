@@ -105,6 +105,7 @@ pub enum ReasonCode {
     SecretToUntrustedDestination,
     MaliciousSource,
     UnknownProvenance,
+    PartialProvenance,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,6 +136,8 @@ pub fn evaluate(event: &AgentEvent) -> Result<Decision, ValidationError> {
         || event.provenance == ProvenanceStatus::Lost
     {
         (DecisionAction::Review, ReasonCode::UnknownProvenance)
+    } else if event.provenance == ProvenanceStatus::Partial {
+        (DecisionAction::Review, ReasonCode::PartialProvenance)
     } else {
         (DecisionAction::Allow, ReasonCode::PolicyAllowed)
     };
@@ -218,6 +221,32 @@ mod tests {
         );
         let decision = evaluate(&input).expect("valid event");
         assert_eq!(decision.action, DecisionAction::Review);
+    }
+
+    #[test]
+    fn reviews_partial_provenance_instead_of_allowing_uncertain_lineage() {
+        let input = event(
+            Classification::Confidential,
+            Trust::Trusted,
+            Operation::ToolCall,
+            ProvenanceStatus::Partial,
+        );
+        let decision = evaluate(&input).expect("valid event");
+        assert_eq!(decision.action, DecisionAction::Review);
+        assert_eq!(decision.reason, ReasonCode::PartialProvenance);
+    }
+
+    #[test]
+    fn allows_preserved_provenance_when_no_other_rule_matches() {
+        let input = event(
+            Classification::Public,
+            Trust::Trusted,
+            Operation::Read,
+            ProvenanceStatus::Preserved,
+        );
+        let decision = evaluate(&input).expect("valid event");
+        assert_eq!(decision.action, DecisionAction::Allow);
+        assert_eq!(decision.reason, ReasonCode::PolicyAllowed);
     }
 
     #[test]
