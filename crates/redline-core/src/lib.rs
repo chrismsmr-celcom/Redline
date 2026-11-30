@@ -88,13 +88,21 @@ impl AgentEvent {
         if self.resource.trim().is_empty() {
             return Err(ValidationError::MissingResource);
         }
-        if self.destination.as_ref().is_some_and(|value| value.trim().is_empty()) {
+        if self
+            .destination
+            .as_ref()
+            .is_some_and(|value| value.trim().is_empty())
+        {
             return Err(ValidationError::EmptyDestination);
         }
         if self.operation == Operation::NetworkSend && self.destination.is_none() {
             return Err(ValidationError::MissingDestination);
         }
-        if self.framework.as_ref().is_some_and(|value| value.trim().is_empty()) {
+        if self
+            .framework
+            .as_ref()
+            .is_some_and(|value| value.trim().is_empty())
+        {
             return Err(ValidationError::EmptyFramework);
         }
         Ok(())
@@ -316,7 +324,10 @@ mod tests {
             ProvenanceStatus::Preserved,
         );
         input.schema_version = CURRENT_EVENT_SCHEMA_VERSION + 1;
-        assert_eq!(evaluate(&input), Err(ValidationError::UnsupportedSchemaVersion));
+        assert_eq!(
+            evaluate(&input),
+            Err(ValidationError::UnsupportedSchemaVersion)
+        );
     }
 
     #[test]
