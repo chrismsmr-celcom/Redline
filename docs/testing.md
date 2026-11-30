@@ -27,8 +27,11 @@ missing references, classification/trust downgrade attempts, and cyclic provenan
 
 The SQLite adapter includes tests for initial commit, snapshot reload, recovery after
 reopening a file-backed database, stale-revision rejection without overwriting committed
-state, invalid snapshot rejection before writes, and conflicts across independent
-connections. PostgreSQL and other adapter conformance suites remain future work.
+state, invalid snapshot rejection before writes, conflicts across independent connections,
+version-zero migration without data loss, future-schema rejection, foreign-database
+rejection, incompatible-table rejection, and rollback after a simulated write failure.
+SQLite integrity verification is exercised on open. PostgreSQL and other adapter
+conformance suites remain future work.
 
 Run locally:
 
