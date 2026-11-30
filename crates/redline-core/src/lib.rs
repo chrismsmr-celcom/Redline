@@ -198,7 +198,6 @@ pub fn evaluate(event: &AgentEvent) -> Result<Decision, ValidationError> {
     })
 }
 
-
 /// Stable identifier for a tracked piece of data.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TaintId(pub String);
@@ -330,9 +329,15 @@ impl TaintRegistry {
             .map(|record| record.classification)
             .max()
             .expect("parents are non-empty");
-        let trust = if parent_records.iter().any(|record| record.trust == Trust::Malicious) {
+        let trust = if parent_records
+            .iter()
+            .any(|record| record.trust == Trust::Malicious)
+        {
             Trust::Malicious
-        } else if parent_records.iter().any(|record| record.trust == Trust::Untrusted) {
+        } else if parent_records
+            .iter()
+            .any(|record| record.trust == Trust::Untrusted)
+        {
             Trust::Untrusted
         } else {
             Trust::Trusted
@@ -402,7 +407,6 @@ impl TaintRegistry {
 mod tests {
     use super::*;
 
-
     fn source_record(id: &str, classification: Classification, trust: Trust) -> TaintRecord {
         TaintRecord {
             id: TaintId(id.into()),
@@ -419,7 +423,11 @@ mod tests {
     fn propagates_secret_taint_through_copy_and_encode() {
         let mut registry = TaintRegistry::default();
         registry
-            .register_source(source_record("secret-1", Classification::Secret, Trust::Trusted))
+            .register_source(source_record(
+                "secret-1",
+                Classification::Secret,
+                Trust::Trusted,
+            ))
             .unwrap();
 
         let copied = registry
@@ -451,10 +459,18 @@ mod tests {
     fn concatenation_uses_most_sensitive_classification_and_least_trusted_source() {
         let mut registry = TaintRegistry::default();
         registry
-            .register_source(source_record("public-1", Classification::Public, Trust::Trusted))
+            .register_source(source_record(
+                "public-1",
+                Classification::Public,
+                Trust::Trusted,
+            ))
             .unwrap();
         registry
-            .register_source(source_record("secret-1", Classification::Secret, Trust::Untrusted))
+            .register_source(source_record(
+                "secret-1",
+                Classification::Secret,
+                Trust::Untrusted,
+            ))
             .unwrap();
 
         let result = registry
@@ -498,7 +514,11 @@ mod tests {
     fn derive_keeps_taint_and_marks_lineage_partial() {
         let mut registry = TaintRegistry::default();
         registry
-            .register_source(source_record("confidential-1", Classification::Confidential, Trust::Trusted))
+            .register_source(source_record(
+                "confidential-1",
+                Classification::Confidential,
+                Trust::Trusted,
+            ))
             .unwrap();
 
         let result = registry
@@ -526,7 +546,10 @@ mod tests {
             1_764_000_000_600,
         );
 
-        assert_eq!(result, Err(TaintError::UnknownParent(TaintId("missing-parent".into()))));
+        assert_eq!(
+            result,
+            Err(TaintError::UnknownParent(TaintId("missing-parent".into())))
+        );
         assert_eq!(registry.record_count(), 0);
         assert!(registry.edges().is_empty());
     }
@@ -535,7 +558,11 @@ mod tests {
     fn rejects_duplicate_taint_ids() {
         let mut registry = TaintRegistry::default();
         registry
-            .register_source(source_record("source-1", Classification::Internal, Trust::Trusted))
+            .register_source(source_record(
+                "source-1",
+                Classification::Internal,
+                Trust::Trusted,
+            ))
             .unwrap();
         let result = registry.register_source(source_record(
             "source-1",
