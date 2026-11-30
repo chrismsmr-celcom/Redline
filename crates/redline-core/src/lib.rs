@@ -372,7 +372,12 @@ impl TaintSnapshot {
             } else {
                 Trust::Trusted
             };
-            if child.classification != expected_classification || child.trust != expected_trust {
+            let trust_was_weakened = match expected_trust {
+                Trust::Trusted => false,
+                Trust::Untrusted => child.trust == Trust::Trusted,
+                Trust::Malicious => child.trust != Trust::Malicious,
+            };
+            if child.classification < expected_classification || trust_was_weakened {
                 return Err(TaintError::TaintDowngrade);
             }
         }
