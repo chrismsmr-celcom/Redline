@@ -42,11 +42,22 @@ pub enum Operation {
     Delegate,
 }
 
+/// Current version of the normalized event contract.
+pub const CURRENT_EVENT_SCHEMA_VERSION: u16 = 1;
+
 /// A normalized event submitted by an integration.
+///
+/// Timestamps use Unix milliseconds in UTC. The core does not infer or rewrite
+/// timestamps; integrations are responsible for supplying a valid clock reading.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentEvent {
+    pub schema_version: u16,
     pub event_id: String,
+    pub timestamp_unix_ms: u64,
     pub agent_id: String,
+    pub session_id: String,
+    pub integration_id: String,
+    pub framework: Option<String>,
     pub operation: Operation,
     pub resource: String,
     pub destination: Option<String>,
@@ -57,16 +68,34 @@ pub struct AgentEvent {
 }
 
 impl AgentEvent {
-    /// Validate required identifiers before policy evaluation.
+    /// Validate the wire-contract version and required event fields.
     pub fn validate(&self) -> Result<(), ValidationError> {
+        if self.schema_version != CURRENT_EVENT_SCHEMA_VERSION {
+            return Err(ValidationError::UnsupportedSchemaVersion);
+        }
         if self.event_id.trim().is_empty() {
             return Err(ValidationError::MissingEventId);
         }
         if self.agent_id.trim().is_empty() {
             return Err(ValidationError::MissingAgentId);
         }
+        if self.session_id.trim().is_empty() {
+            return Err(ValidationError::MissingSessionId);
+        }
+        if self.integration_id.trim().is_empty() {
+            return Err(ValidationError::MissingIntegrationId);
+        }
         if self.resource.trim().is_empty() {
             return Err(ValidationError::MissingResource);
+        }
+        if self.destination.as_ref().is_some_and(|value| value.trim().is_empty()) {
+            return Err(ValidationError::EmptyDestination);
+        }
+        if self.operation == Operation::NetworkSend && self.destination.is_none() {
+            return Err(ValidationError::MissingDestination);
+        }
+        if self.framework.as_ref().is_some_and(|value| value.trim().is_empty()) {
+            return Err(ValidationError::EmptyFramework);
         }
         Ok(())
     }
@@ -74,17 +103,29 @@ impl AgentEvent {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ValidationError {
+    UnsupportedSchemaVersion,
     MissingEventId,
     MissingAgentId,
+    MissingSessionId,
+    MissingIntegrationId,
     MissingResource,
+    MissingDestination,
+    EmptyDestination,
+    EmptyFramework,
 }
 
 impl fmt::Display for ValidationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let message = match self {
+            Self::UnsupportedSchemaVersion => "unsupported event schema version",
             Self::MissingEventId => "event_id must not be empty",
             Self::MissingAgentId => "agent_id must not be empty",
+            Self::MissingSessionId => "session_id must not be empty",
+            Self::MissingIntegrationId => "integration_id must not be empty",
             Self::MissingResource => "resource must not be empty",
+            Self::MissingDestination => "network send events require a destination",
+            Self::EmptyDestination => "destination must not be empty when provided",
+            Self::EmptyFramework => "framework must not be empty when provided",
         };
         f.write_str(message)
     }
@@ -160,8 +201,13 @@ mod tests {
         provenance: ProvenanceStatus,
     ) -> AgentEvent {
         AgentEvent {
+            schema_version: CURRENT_EVENT_SCHEMA_VERSION,
             event_id: "evt-1".into(),
+            timestamp_unix_ms: 1_764_000_000_000,
             agent_id: "agent-1".into(),
+            session_id: "session-1".into(),
+            integration_id: "integration-test".into(),
+            framework: Some("test-framework".into()),
             operation,
             resource: "file://workspace/.env".into(),
             destination: Some("https://example.invalid".into()),
@@ -259,6 +305,58 @@ mod tests {
         );
         let decision = evaluate(&input).expect("valid event");
         assert_eq!(decision.action, DecisionAction::Allow);
+    }
+
+    #[test]
+    fn rejects_unsupported_schema_versions() {
+        let mut input = event(
+            Classification::Public,
+            Trust::Trusted,
+            Operation::Read,
+            ProvenanceStatus::Preserved,
+        );
+        input.schema_version = CURRENT_EVENT_SCHEMA_VERSION + 1;
+        assert_eq!(evaluate(&input), Err(ValidationError::UnsupportedSchemaVersion));
+    }
+
+    #[test]
+    fn rejects_network_sends_without_a_destination() {
+        let mut input = event(
+            Classification::Secret,
+            Trust::Trusted,
+            Operation::NetworkSend,
+            ProvenanceStatus::Preserved,
+        );
+        input.destination = None;
+        assert_eq!(evaluate(&input), Err(ValidationError::MissingDestination));
+    }
+
+    #[test]
+    fn rejects_blank_destinations() {
+        let mut input = event(
+            Classification::Public,
+            Trust::Trusted,
+            Operation::ToolCall,
+            ProvenanceStatus::Preserved,
+        );
+        input.destination = Some("   ".into());
+        assert_eq!(evaluate(&input), Err(ValidationError::EmptyDestination));
+    }
+
+    #[test]
+    fn rejects_missing_session_and_integration_identity() {
+        let mut input = event(
+            Classification::Public,
+            Trust::Trusted,
+            Operation::Read,
+            ProvenanceStatus::Preserved,
+        );
+        input.session_id.clear();
+        assert_eq!(evaluate(&input), Err(ValidationError::MissingSessionId));
+
+        input.session_id = "session-1".into();
+        input.integration_id.clear();
+        assert_eq!(evaluate(&input), Err(ValidationError::MissingIntegrationId));
     }
 
     #[test]
