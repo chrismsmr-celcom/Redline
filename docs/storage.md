@@ -28,8 +28,9 @@ versions, duplicate IDs, missing graph references, duplicate parents or children
 transformation/status combinations, cyclic lineage, and any child record whose
 classification or trust is weaker than its parent-derived value.
 
-See ADR 0002 (adr/0002-versioned-taint-storage.md) for the storage contract decision and
-ADR 0003 (adr/0003-sqlite-storage-adapter.md) for the first backend.
+See ADR 0002 (adr/0002-versioned-taint-storage.md) for the storage contract decision,
+ADR 0003 (adr/0003-sqlite-storage-adapter.md) for the first backend, and ADR 0004
+(adr/0004-sqlite-hardening.md) for migration and integrity policy.
 
 ## Persisted data
 
@@ -49,15 +50,39 @@ core crate has no database or serialization dependencies.
 
 - Uses a dedicated redline_taint_snapshot table.
 - Uses SQLite WAL mode and FULL synchronous commits.
+- Enables foreign-key enforcement and disables trusted schema objects.
 - Uses an IMMEDIATE transaction so revision comparison and replacement are serialized.
 - Stores one complete JSON snapshot and its monotonically increasing revision.
 - Validates snapshots before serialization and again after loading.
+- Rejects unknown JSON object fields in the adapter's persisted representation.
 - Uses a five-second SQLite busy timeout.
-- Does not write to the agent decision path; callers control when persistence runs.
+- Uses SQLite application_id to reject databases identified as belonging to another
+  application.
+- Uses user_version for transactional database schema migrations.
+- Migrates the existing version-zero snapshot table in place without rewriting payloads.
+- Rejects newer schema versions and incompatible table layouts instead of guessing.
+- Runs PRAGMA quick_check(1) when opening a database and exposes verify_integrity() for
+  explicit checks.
 
-The JSON representation is an adapter-private storage format. The snapshot schema version
-is validated by redline-core. Future incompatible format changes require an explicit
-adapter migration strategy; unknown or malformed stored data returns an error.
+The database schema version is distinct from the TaintSnapshot schema version. Database
+migrations change SQLite's physical layout; snapshot validation governs the logical
+taint/provenance contract. A migration must preserve existing committed data or fail
+without marking itself complete.
+
+The JSON representation is an adapter-private storage format. Unknown or malformed
+stored data returns an error. No automatic destructive repair is attempted.
+
+## Failure and recovery semantics
+
+- A failed write transaction is rolled back; the last committed snapshot and revision
+  remain unchanged.
+- A revision conflict does not modify stored state.
+- A malformed snapshot returns an error; it is never silently replaced with an empty one.
+- A database with a newer schema or foreign application identity is rejected.
+- SQLite integrity failures are surfaced as backend errors.
+- Recovery from a process interruption relies on SQLite's transaction and WAL recovery;
+  the adapter does not claim protection against physical media failure or guarantee
+  restoration of an externally corrupted file.
 
 ## Adapter isolation
 

@@ -13,6 +13,8 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+const CURRENT_DATABASE_SCHEMA_VERSION: i64 = 1;
+const REDLINE_APPLICATION_ID: i64 = 0x5244_4C4E;
 
 /// SQLite-backed implementation of the core storage contract.
 pub struct SqliteTaintStorage {
@@ -39,15 +41,112 @@ impl SqliteTaintStorage {
             .execute_batch(
                 "PRAGMA journal_mode = WAL;
                  PRAGMA synchronous = FULL;
-                 CREATE TABLE IF NOT EXISTS redline_taint_snapshot (
-                     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-                     revision INTEGER NOT NULL CHECK (revision >= 0),
-                     payload TEXT NOT NULL
-                 );",
+                 PRAGMA foreign_keys = ON;
+                 PRAGMA trusted_schema = OFF;",
             )
             .map_err(backend_error)?;
-        Ok(Self { connection })
+        migrate_schema(&connection)?;
+        let storage = Self { connection };
+        storage.verify_integrity()?;
+        Ok(storage)
     }
+
+    /// Run SQLite's quick integrity check against the complete database.
+    ///
+    /// This checks SQLite page and index consistency. Snapshot JSON and provenance
+    /// semantics are validated separately when load is called.
+    pub fn verify_integrity(&self) -> Result<(), TaintStorageError> {
+        let result: String = self
+            .connection
+            .query_row("PRAGMA quick_check(1)", [], |row| row.get(0))
+            .map_err(backend_error)?;
+        if result != "ok" {
+            return Err(TaintStorageError::Backend(format!(
+                "SQLite integrity check failed: {result}"
+            )));
+        }
+        Ok(())
+    }
+}
+
+fn migrate_schema(connection: &Connection) -> Result<(), TaintStorageError> {
+    let transaction = connection.unchecked_transaction().map_err(backend_error)?;
+    let application_id: i64 = transaction
+        .pragma_query_value(None, "application_id", |row| row.get(0))
+        .map_err(backend_error)?;
+    if application_id != 0 && application_id != REDLINE_APPLICATION_ID {
+        return Err(TaintStorageError::Backend(
+            "database belongs to a different SQLite application".into(),
+        ));
+    }
+
+    let version: i64 = transaction
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(backend_error)?;
+
+    if version > CURRENT_DATABASE_SCHEMA_VERSION {
+        return Err(TaintStorageError::Backend(format!(
+            "database schema version {version} is newer than supported version {CURRENT_DATABASE_SCHEMA_VERSION}"
+        )));
+    }
+
+    if version == 0 {
+        transaction
+            .execute_batch(
+                "CREATE TABLE IF NOT EXISTS redline_taint_snapshot (
+                    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                    revision INTEGER NOT NULL CHECK (revision >= 0),
+                    payload TEXT NOT NULL
+                );
+                PRAGMA user_version = 1;
+                PRAGMA application_id = 1380207694;",
+            )
+            .map_err(backend_error)?;
+    }
+
+    validate_table_schema(&transaction)?;
+    transaction.commit().map_err(backend_error)?;
+    Ok(())
+}
+
+fn validate_table_schema(connection: &Connection) -> Result<(), TaintStorageError> {
+    let mut statement = connection
+        .prepare("PRAGMA table_info(redline_taint_snapshot)")
+        .map_err(backend_error)?;
+    let columns = statement
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, i64>(3)?,
+                row.get::<_, i64>(5)?,
+            ))
+        })
+        .map_err(backend_error)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(backend_error)?;
+
+    let expected = [
+        ("singleton", "INTEGER", 0, 1),
+        ("revision", "INTEGER", 1, 0),
+        ("payload", "TEXT", 1, 0),
+    ];
+    if columns.len() != expected.len()
+        || columns
+            .iter()
+            .zip(expected.iter())
+            .any(|(actual, expected)| {
+                actual.0 != expected.0
+                    || !actual.1.eq_ignore_ascii_case(expected.1)
+                    || actual.2 != expected.2
+                    || actual.3 != expected.3
+            })
+    {
+        return Err(TaintStorageError::Backend(
+            "redline_taint_snapshot has an incompatible schema".into(),
+        ));
+    }
+    Ok(())
 }
 
 impl TaintStorage for SqliteTaintStorage {
@@ -139,12 +238,14 @@ fn backend_error(error: impl std::fmt::Display) -> TaintStorageError {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SnapshotDto {
     schema_version: u16,
     records: Vec<RecordDto>,
     edges: Vec<EdgeDto>,
 }
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RecordDto {
     id: String,
     classification: ClassificationDto,
@@ -155,6 +256,7 @@ struct RecordDto {
     labels: Vec<String>,
 }
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct EdgeDto {
     parents: Vec<String>,
     child: String,
@@ -468,6 +570,118 @@ mod tests {
             .unwrap();
 
         assert!(matches!(store.load(), Err(TaintStorageError::Backend(_))));
+    }
+
+    #[test]
+    fn fresh_database_records_current_schema_version() {
+        let store = SqliteTaintStorage::in_memory().unwrap();
+        let version: i64 = store
+            .connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, CURRENT_DATABASE_SCHEMA_VERSION);
+        let application_id: i64 = store
+            .connection
+            .pragma_query_value(None, "application_id", |row| row.get(0))
+            .unwrap();
+        assert_eq!(application_id, REDLINE_APPLICATION_ID);
+        store.verify_integrity().unwrap();
+    }
+
+    #[test]
+    fn migrates_existing_version_zero_database_without_losing_snapshot() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("legacy.sqlite");
+        let expected = snapshot();
+        {
+            let mut store = SqliteTaintStorage::open(&path).unwrap();
+            store.commit(0, &expected).unwrap();
+            store
+                .connection
+                .pragma_update(None, "user_version", 0)
+                .unwrap();
+        }
+
+        let migrated = SqliteTaintStorage::open(&path).unwrap();
+        let version: i64 = migrated
+            .connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, CURRENT_DATABASE_SCHEMA_VERSION);
+        assert_eq!(migrated.load().unwrap().unwrap().snapshot, expected);
+    }
+
+    #[test]
+    fn refuses_database_owned_by_another_application() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .pragma_update(None, "application_id", 123_456)
+            .unwrap();
+        let result = SqliteTaintStorage::from_connection(connection);
+        assert!(matches!(
+            result,
+            Err(TaintStorageError::Backend(message))
+                if message.contains("different SQLite application")
+        ));
+    }
+
+    #[test]
+    fn refuses_database_schema_newer_than_supported() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .pragma_update(None, "user_version", CURRENT_DATABASE_SCHEMA_VERSION + 1)
+            .unwrap();
+        let result = SqliteTaintStorage::from_connection(connection);
+        assert!(
+            matches!(result, Err(TaintStorageError::Backend(message)) if message.contains("newer than supported"))
+        );
+    }
+
+    #[test]
+    fn refuses_incompatible_existing_table_without_marking_migration_complete() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE redline_taint_snapshot (
+                    singleton INTEGER PRIMARY KEY,
+                    revision TEXT NOT NULL,
+                    payload TEXT NOT NULL
+                );",
+            )
+            .unwrap();
+
+        assert!(matches!(
+            SqliteTaintStorage::from_connection(connection),
+            Err(TaintStorageError::Backend(message))
+                if message.contains("incompatible schema")
+        ));
+    }
+
+    #[test]
+    fn failed_write_rolls_back_and_preserves_committed_snapshot() {
+        let mut store = SqliteTaintStorage::in_memory().unwrap();
+        let original = snapshot();
+        store.commit(0, &original).unwrap();
+        store
+            .connection
+            .execute_batch(
+                "CREATE TRIGGER reject_snapshot_update
+                 BEFORE UPDATE ON redline_taint_snapshot
+                 BEGIN
+                     SELECT RAISE(ABORT, 'simulated write failure');
+                 END;",
+            )
+            .unwrap();
+
+        let mut replacement = original.clone();
+        replacement.records[0].labels = vec!["must-not-persist".into()];
+        assert!(matches!(
+            store.commit(1, &replacement),
+            Err(TaintStorageError::Backend(_))
+        ));
+        let loaded = store.load().unwrap().unwrap();
+        assert_eq!(loaded.revision, 1);
+        assert_eq!(loaded.snapshot, original);
     }
 
     #[test]
