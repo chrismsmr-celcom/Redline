@@ -34,6 +34,11 @@ The current `Decision` includes:
 A versioned external contract must additionally include a decision ID, policy ID and
 version, timestamp, enforcement requirement, and provenance status.
 
+The initial evaluator returns `REVIEW` for `PARTIAL`, `UNKNOWN`, or `LOST` provenance.
+`PARTIAL` uses the `PartialProvenance` reason; `UNKNOWN` and `LOST` use
+`UnknownProvenance`. This is a conservative default until a policy configuration
+model can express narrower, evidence-backed exceptions.
+
 ## Compatibility rules
 
 - Never silently reinterpret an existing enum value.
