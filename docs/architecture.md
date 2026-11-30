@@ -3,8 +3,8 @@
 ## Current implementation
 
 Redline currently starts as a Rust library workspace. The first crate, `redline-core`,
-contains normalized event types, validation, provenance status, and a deterministic
-policy evaluator. It has no network, storage, telemetry, framework, or LLM dependency.
+contains normalized event types, validation, a deterministic policy evaluator, and an
+in-memory taint/provenance registry. It has no network, storage, telemetry, framework, or LLM dependency.
 
 The core is the single policy decision implementation. Future bindings and the optional
 local service must call this same engine rather than reimplementing policy logic.
@@ -16,8 +16,11 @@ local service must call this same engine rather than reimplementing policy logic
   operation, resource, destination, and provenance metadata.
 - **Detection:** secret and sensitive-data detectors. Detector output must carry evidence
   and confidence metadata; it must not silently downgrade classification.
-- **Taint and provenance:** lineage identifiers and transformation edges. Unknown
-  transformations preserve uncertainty; they do not clear taint.
+- **Taint and provenance:** the core now includes a deterministic in-memory registry,
+  stable caller-supplied taint IDs, source records, and parent-to-child transformation
+  edges. Multi-parent propagation takes the maximum confidentiality and least-trusted
+  trust value independently. Unknown transformations retain taint and mark lineage
+  UNKNOWN; derivations retain taint and mark lineage PARTIAL.
 - **Enforcement:** integration-specific allow, block, or review behavior at a verified
   enforcement point.
 - **Storage:** customer-selected adapters for SQLite, PostgreSQL, or custom backends.

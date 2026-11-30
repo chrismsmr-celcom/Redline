@@ -20,7 +20,9 @@ Every feature must ship with tests and documentation in the same change.
 The initial core crate includes deterministic unit tests for secret egress blocking,
 partial/unknown provenance review, preserved-provenance allow behavior, independent
 confidentiality/trust dimensions, event schema rejection, missing identity rejection,
-and destination validation.
+destination validation, source registration, multi-parent taint merging, copy/encode
+propagation, derivation uncertainty, unknown transformations, and invalid lineage
+references.
 
 Run locally:
 
