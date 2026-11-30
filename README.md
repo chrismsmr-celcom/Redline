@@ -104,6 +104,7 @@ bindings, and agent integrations are still under development.
 - Versioned metadata-only taint snapshots with validation and restoration.
 - Storage adapter contract with atomic commit and revision-conflict semantics.
 - SQLite adapter with WAL, durable commits, restart recovery, revision compare-and-swap, schema migrations, database identity checks, and integrity verification.
+- Reusable storage adapter conformance suite, currently exercised by SQLite.
 - Unit tests for propagation, lineage, snapshot validation, and event/policy behavior.
 - GitHub Actions checks for formatting, linting, tests, and Rust documentation.
 
