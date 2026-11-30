@@ -818,10 +818,10 @@ mod tests {
         let mut snapshot = registry.snapshot();
         snapshot.edges[0].parents[0] = TaintId("missing".into());
 
-        assert_eq!(
+        assert!(matches!(
             TaintRegistry::from_snapshot(snapshot),
             Err(TaintError::InvalidProvenanceEdge)
-        );
+        ));
     }
 
     #[test]
@@ -846,10 +846,10 @@ mod tests {
         let mut snapshot = registry.snapshot();
         snapshot.edges[0].parents[0] = TaintId("child-1".into());
 
-        assert_eq!(
+        assert!(matches!(
             TaintRegistry::from_snapshot(snapshot),
             Err(TaintError::CyclicProvenance)
-        );
+        ));
     }
 
     #[test]
@@ -857,10 +857,10 @@ mod tests {
         let mut registry = TaintRegistry::default();
         let mut snapshot = registry.snapshot();
         snapshot.schema_version += 1;
-        assert_eq!(
+        assert!(matches!(
             TaintRegistry::from_snapshot(snapshot),
             Err(TaintError::UnsupportedSnapshotVersion)
-        );
+        ));
     }
 
     fn event(
