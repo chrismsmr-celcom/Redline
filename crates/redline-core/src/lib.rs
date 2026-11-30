@@ -198,9 +198,352 @@ pub fn evaluate(event: &AgentEvent) -> Result<Decision, ValidationError> {
     })
 }
 
+
+/// Stable identifier for a tracked piece of data.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TaintId(pub String);
+
+/// A taint label attached to data at an observed source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaintRecord {
+    pub id: TaintId,
+    pub classification: Classification,
+    pub trust: Trust,
+    pub source: String,
+    pub owner_agent_id: String,
+    pub created_at_unix_ms: u64,
+    pub labels: Vec<String>,
+}
+
+/// Transformations that an integration can report between data objects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Transformation {
+    Copy,
+    Read,
+    Write,
+    Concatenate,
+    Encode,
+    Decode,
+    Serialize,
+    Deserialize,
+    Derive,
+    Transfer,
+    Unknown,
+}
+
+/// A directed lineage edge from one or more parent records to a child record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProvenanceEdge {
+    pub parents: Vec<TaintId>,
+    pub child: TaintId,
+    pub transformation: Transformation,
+    pub agent_id: String,
+    pub timestamp_unix_ms: u64,
+    pub status: ProvenanceStatus,
+}
+
+/// Result of propagating taint to a newly observed data object.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PropagationResult {
+    pub record: TaintRecord,
+    pub provenance: ProvenanceStatus,
+}
+
+/// Errors returned by the in-memory taint registry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TaintError {
+    EmptyIdentifier,
+    EmptySource,
+    EmptyAgentId,
+    NoParents,
+    DuplicateTaintId,
+    UnknownParent(TaintId),
+}
+
+/// Deterministic in-memory taint and provenance registry.
+///
+/// The registry stores metadata only. It never receives or persists raw payloads.
+/// Callers provide stable identifiers so persistence and deduplication can be
+/// implemented by a separate adapter without coupling the security core to storage.
+#[derive(Debug, Default)]
+pub struct TaintRegistry {
+    records: std::collections::HashMap<TaintId, TaintRecord>,
+    edges: Vec<ProvenanceEdge>,
+}
+
+impl TaintRegistry {
+    /// Register a source record observed by an integration.
+    pub fn register_source(&mut self, record: TaintRecord) -> Result<(), TaintError> {
+        if record.id.0.trim().is_empty() {
+            return Err(TaintError::EmptyIdentifier);
+        }
+        if record.source.trim().is_empty() {
+            return Err(TaintError::EmptySource);
+        }
+        if record.owner_agent_id.trim().is_empty() {
+            return Err(TaintError::EmptyAgentId);
+        }
+        if self.records.contains_key(&record.id) {
+            return Err(TaintError::DuplicateTaintId);
+        }
+        self.records.insert(record.id.clone(), record);
+        Ok(())
+    }
+
+    /// Propagate all parent taints to a child without ever lowering sensitivity.
+    ///
+    /// Classification is merged using the most sensitive parent. Trust is merged
+    /// independently using the least trustworthy parent. Derive is marked PARTIAL;
+    /// an unknown transformation is marked UNKNOWN. Both retain the inherited taint.
+    pub fn propagate(
+        &mut self,
+        child_id: TaintId,
+        parents: &[TaintId],
+        transformation: Transformation,
+        agent_id: &str,
+        timestamp_unix_ms: u64,
+    ) -> Result<PropagationResult, TaintError> {
+        if child_id.0.trim().is_empty() {
+            return Err(TaintError::EmptyIdentifier);
+        }
+        if agent_id.trim().is_empty() {
+            return Err(TaintError::EmptyAgentId);
+        }
+        if parents.is_empty() {
+            return Err(TaintError::NoParents);
+        }
+        if self.records.contains_key(&child_id) {
+            return Err(TaintError::DuplicateTaintId);
+        }
+
+        let mut parent_records = Vec::with_capacity(parents.len());
+        for parent_id in parents {
+            let record = self
+                .records
+                .get(parent_id)
+                .ok_or_else(|| TaintError::UnknownParent(parent_id.clone()))?;
+            parent_records.push(record);
+        }
+
+        let classification = parent_records
+            .iter()
+            .map(|record| record.classification)
+            .max()
+            .expect("parents are non-empty");
+        let trust = if parent_records.iter().any(|record| record.trust == Trust::Malicious) {
+            Trust::Malicious
+        } else if parent_records.iter().any(|record| record.trust == Trust::Untrusted) {
+            Trust::Untrusted
+        } else {
+            Trust::Trusted
+        };
+
+        let status = match transformation {
+            Transformation::Unknown => ProvenanceStatus::Unknown,
+            Transformation::Derive => ProvenanceStatus::Partial,
+            _ => ProvenanceStatus::Preserved,
+        };
+        let source = if parent_records.len() == 1 {
+            parent_records[0].source.clone()
+        } else {
+            "derived_from_multiple_sources".to_owned()
+        };
+        let mut labels = Vec::new();
+        for record in &parent_records {
+            for label in &record.labels {
+                if !labels.contains(label) {
+                    labels.push(label.clone());
+                }
+            }
+        }
+
+        let record = TaintRecord {
+            id: child_id.clone(),
+            classification,
+            trust,
+            source,
+            owner_agent_id: agent_id.to_owned(),
+            created_at_unix_ms: timestamp_unix_ms,
+            labels,
+        };
+        self.records.insert(child_id.clone(), record.clone());
+        self.edges.push(ProvenanceEdge {
+            parents: parents.to_vec(),
+            child: child_id,
+            transformation,
+            agent_id: agent_id.to_owned(),
+            timestamp_unix_ms,
+            status,
+        });
+
+        Ok(PropagationResult {
+            record,
+            provenance: status,
+        })
+    }
+
+    /// Retrieve a taint record by its stable identifier.
+    pub fn get(&self, id: &TaintId) -> Option<&TaintRecord> {
+        self.records.get(id)
+    }
+
+    /// Return the recorded lineage edges in insertion order.
+    pub fn edges(&self) -> &[ProvenanceEdge] {
+        &self.edges
+    }
+
+    /// Number of registered source and propagated records.
+    pub fn record_count(&self) -> usize {
+        self.records.len()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+    fn source_record(id: &str, classification: Classification, trust: Trust) -> TaintRecord {
+        TaintRecord {
+            id: TaintId(id.into()),
+            classification,
+            trust,
+            source: "file://workspace/input.txt".into(),
+            owner_agent_id: "agent-a".into(),
+            created_at_unix_ms: 1_764_000_000_000,
+            labels: vec!["customer-data".into()],
+        }
+    }
+
+    #[test]
+    fn propagates_secret_taint_through_copy_and_encode() {
+        let mut registry = TaintRegistry::default();
+        registry
+            .register_source(source_record("secret-1", Classification::Secret, Trust::Trusted))
+            .unwrap();
+
+        let copied = registry
+            .propagate(
+                TaintId("copy-1".into()),
+                &[TaintId("secret-1".into())],
+                Transformation::Copy,
+                "agent-b",
+                1_764_000_000_100,
+            )
+            .unwrap();
+        let encoded = registry
+            .propagate(
+                TaintId("encoded-1".into()),
+                &[TaintId("copy-1".into())],
+                Transformation::Encode,
+                "agent-b",
+                1_764_000_000_200,
+            )
+            .unwrap();
+
+        assert_eq!(copied.record.classification, Classification::Secret);
+        assert_eq!(encoded.record.classification, Classification::Secret);
+        assert_eq!(encoded.provenance, ProvenanceStatus::Preserved);
+        assert_eq!(registry.edges().len(), 2);
+    }
+
+    #[test]
+    fn concatenation_uses_most_sensitive_classification_and_least_trusted_source() {
+        let mut registry = TaintRegistry::default();
+        registry
+            .register_source(source_record("public-1", Classification::Public, Trust::Trusted))
+            .unwrap();
+        registry
+            .register_source(source_record("secret-1", Classification::Secret, Trust::Untrusted))
+            .unwrap();
+
+        let result = registry
+            .propagate(
+                TaintId("joined-1".into()),
+                &[TaintId("public-1".into()), TaintId("secret-1".into())],
+                Transformation::Concatenate,
+                "agent-c",
+                1_764_000_000_300,
+            )
+            .unwrap();
+
+        assert_eq!(result.record.classification, Classification::Secret);
+        assert_eq!(result.record.trust, Trust::Untrusted);
+        assert_eq!(result.provenance, ProvenanceStatus::Preserved);
+        assert_eq!(result.record.labels, vec!["customer-data"]);
+    }
+
+    #[test]
+    fn unknown_transform_preserves_taint_and_marks_lineage_unknown() {
+        let mut registry = TaintRegistry::default();
+        registry
+            .register_source(source_record("secret-1", Classification::Secret, Trust::Trusted))
+            .unwrap();
+
+        let result = registry
+            .propagate(
+                TaintId("unknown-output".into()),
+                &[TaintId("secret-1".into())],
+                Transformation::Unknown,
+                "agent-b",
+                1_764_000_000_400,
+            )
+            .unwrap();
+
+        assert_eq!(result.record.classification, Classification::Secret);
+        assert_eq!(result.provenance, ProvenanceStatus::Unknown);
+    }
+
+    #[test]
+    fn derive_keeps_taint_and_marks_lineage_partial() {
+        let mut registry = TaintRegistry::default();
+        registry
+            .register_source(source_record("confidential-1", Classification::Confidential, Trust::Trusted))
+            .unwrap();
+
+        let result = registry
+            .propagate(
+                TaintId("derived-1".into()),
+                &[TaintId("confidential-1".into())],
+                Transformation::Derive,
+                "agent-b",
+                1_764_000_000_500,
+            )
+            .unwrap();
+
+        assert_eq!(result.record.classification, Classification::Confidential);
+        assert_eq!(result.provenance, ProvenanceStatus::Partial);
+    }
+
+    #[test]
+    fn rejects_unknown_parents_without_creating_a_child_record() {
+        let mut registry = TaintRegistry::default();
+        let result = registry.propagate(
+            TaintId("child-1".into()),
+            &[TaintId("missing-parent".into())],
+            Transformation::Copy,
+            "agent-b",
+            1_764_000_000_600,
+        );
+
+        assert_eq!(result, Err(TaintError::UnknownParent(TaintId("missing-parent".into()))));
+        assert_eq!(registry.record_count(), 0);
+        assert!(registry.edges().is_empty());
+    }
+
+    #[test]
+    fn rejects_duplicate_taint_ids() {
+        let mut registry = TaintRegistry::default();
+        registry
+            .register_source(source_record("source-1", Classification::Internal, Trust::Trusted))
+            .unwrap();
+        let result = registry.register_source(source_record(
+            "source-1",
+            Classification::Secret,
+            Trust::Trusted,
+        ));
+        assert_eq!(result, Err(TaintError::DuplicateTaintId));
+    }
 
     fn event(
         classification: Classification,
