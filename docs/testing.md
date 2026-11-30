@@ -4,7 +4,8 @@ Every feature must ship with tests and documentation in the same change.
 
 ## Required layers
 
-- **Unit:** event validation, classification, taint propagation, policy rules.
+- **Unit:** schema-version validation, required event identity, timestamp representation,
+  destination invariants, classification, taint propagation, and policy rules.
 - **Integration:** complete event-to-decision flow and real enforcement adapters.
 - **Storage conformance:** deduplication, ordering, retries, retention, deletion,
   partial failure, and adapter capability declarations.
@@ -18,7 +19,8 @@ Every feature must ship with tests and documentation in the same change.
 
 The initial core crate includes deterministic unit tests for secret egress blocking,
 partial/unknown provenance review, preserved-provenance allow behavior, independent
-confidentiality/trust dimensions, and invalid event rejection.
+confidentiality/trust dimensions, event schema rejection, missing identity rejection,
+and destination validation.
 
 Run locally:
 

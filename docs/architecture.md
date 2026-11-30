@@ -11,7 +11,9 @@ local service must call this same engine rather than reimplementing policy logic
 
 ## Intended component boundaries
 
-- **Core:** event validation, classification/trust types, policy evaluation, decisions.
+- **Core:** versioned event validation, classification/trust types, policy evaluation, decisions.
+- **Event contract:** schema version, UTC event timestamp, agent/session/integration identity,
+  operation, resource, destination, and provenance metadata.
 - **Detection:** secret and sensitive-data detectors. Detector output must carry evidence
   and confidence metadata; it must not silently downgrade classification.
 - **Taint and provenance:** lineage identifiers and transformation edges. Unknown
