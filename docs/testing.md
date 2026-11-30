@@ -39,8 +39,10 @@ a child test process that aborts during an uncommitted WAL transaction and immed
 after a committed replacement. A marker confirms the child reached the intentional abort
 point. Reopening must recover the prior committed snapshot in the first case and the new
 committed snapshot in the second; both paths run an integrity check and validate the
-recovered revision and payload. PostgreSQL and other adapter conformance suites remain
-future work.
+recovered revision and payload. PostgreSQL runs the same shared suite against the PostgreSQL 16 CI service and also checks
+revision conflicts across independent connections and recovery after opening a new
+connection. PostgreSQL schema migration upgrades and injected transaction-failure tests
+remain additional hardening work.
 
 Run locally:
 
