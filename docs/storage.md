@@ -28,6 +28,25 @@ versions, duplicate IDs, missing graph references, duplicate parents or children
 transformation/status combinations, cyclic lineage, and any child record whose
 classification or trust is weaker than its parent-derived value.
 
+## Adapter conformance suite
+
+The workspace includes the reusable `redline-storage-test-suite` crate. Adapter crates
+can invoke its backend-independent checks from integration tests by providing a factory
+for a fresh, empty `TaintStorage` implementation.
+
+The shared suite verifies:
+- empty stores return no snapshot
+- the first and subsequent commits advance revisions monotonically
+- committed snapshots round-trip without changing metadata or provenance
+- stale expected revisions return a conflict and preserve the latest committed state
+- invalid snapshot versions are rejected without changing committed state
+
+Backend-specific guarantees are tested separately by each adapter. For SQLite, this
+includes file reopen, independent-connection conflicts, migration behavior, integrity
+checks, transaction rollback, and process-crash recovery. A future PostgreSQL adapter
+should run the same shared suite in addition to PostgreSQL-specific concurrency,
+restart, migration, and failure tests.
+
 See ADR 0002 (adr/0002-versioned-taint-storage.md) for the storage contract decision,
 ADR 0003 (adr/0003-sqlite-storage-adapter.md) for the first backend, and ADR 0004
 (adr/0004-sqlite-hardening.md) for migration and integrity policy.

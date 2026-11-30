@@ -1,0 +1,14 @@
+[package]
+name = "redline-storage-test-suite"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Reusable conformance checks for Redline storage adapters"
+publish = false
+
+[dependencies]
+redline-core = { path = "../redline-core" }
+
+[lints]
+workspace = true
