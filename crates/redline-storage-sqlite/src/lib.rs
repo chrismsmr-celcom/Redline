@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use redline_core::{
-    Classification, ProvenanceEdge, ProvenanceStatus, TaintId, TaintRegistry, TaintSnapshot,
+    Classification, ProvenanceEdge, ProvenanceStatus, TaintId, TaintSnapshot,
     TaintStorage, TaintStorageError, StoredTaintSnapshot, Transformation, Trust,
 };
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
