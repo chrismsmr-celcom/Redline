@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/redline-core", "crates/redline-storage-sqlite"]
+members = ["crates/redline-core", "crates/redline-storage-sqlite", "crates/redline-storage-test-suite"]
 
 [workspace.package]
 version = "0.1.0"

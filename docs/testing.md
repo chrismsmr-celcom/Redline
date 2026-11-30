@@ -25,11 +25,15 @@ propagation, derivation uncertainty, unknown transformations, invalid lineage re
 deterministic snapshot export, snapshot restoration, unsupported snapshot versions,
 missing references, classification/trust downgrade attempts, and cyclic provenance rejection.
 
-The SQLite adapter includes tests for initial commit, snapshot reload, recovery after
-reopening a file-backed database, stale-revision rejection without overwriting committed
-state, invalid snapshot rejection before writes, conflicts across independent connections,
-version-zero migration without data loss, future-schema rejection, foreign-database
-rejection, incompatible-table rejection, and rollback after a simulated write failure.
+The shared redline-storage-test-suite is run against SQLite through an integration
+test. It verifies empty-store behavior, revision progression, snapshot round trips,
+stale-revision conflict handling, and preservation of committed state after rejected
+writes.
+
+The SQLite adapter also includes backend-specific tests for recovery after reopening a
+file-backed database, conflicts across independent connections, version-zero migration
+without data loss, future-schema rejection, foreign-database rejection, incompatible-table
+rejection, rollback after a simulated write failure, and process-crash recovery.
 SQLite integrity verification is exercised on open. Process-level crash tests launch
 a child test process that aborts during an uncommitted WAL transaction and immediately
 after a committed replacement. A marker confirms the child reached the intentional abort
