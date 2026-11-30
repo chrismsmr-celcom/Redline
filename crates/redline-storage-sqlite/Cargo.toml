@@ -1,0 +1,19 @@
+[package]
+name = "redline-storage-sqlite"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "SQLite persistence adapter for Redline taint snapshots"
+
+[dependencies]
+redline-core = { path = "../redline-core" }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
