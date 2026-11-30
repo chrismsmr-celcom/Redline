@@ -4,8 +4,9 @@
 
 Redline currently starts as a Rust library workspace. The `redline-core` crate contains
 normalized event types, validation, a deterministic policy evaluator, an in-memory
-taint/provenance registry, and a versioned metadata-only snapshot/storage contract. It has
-no network, persistent storage backend, telemetry, framework, or LLM dependency.
+taint/provenance registry, and a versioned metadata-only snapshot/storage contract. The separate
+redline-storage-sqlite crate provides SQLite persistence; core remains free of database,
+serialization, network, telemetry, framework, and LLM dependencies.
 
 The core is the single policy decision implementation. Future bindings and the optional
 local service must call this same engine rather than reimplementing policy logic.
@@ -23,10 +24,12 @@ local service must call this same engine rather than reimplementing policy logic
   transformations retain taint and mark lineage UNKNOWN; derivations retain taint and mark
   lineage PARTIAL.
 - **Storage contract:** versioned metadata-only snapshots, structural graph validation,
-  optimistic revision checks, and an atomic commit requirement. No storage backend exists yet.
+  optimistic revision checks, and an atomic commit requirement.
+- **SQLite adapter:** isolated crate using WAL, FULL synchronous commits, a dedicated
+  snapshot table, and IMMEDIATE transactions for compare-and-swap writes.
 - **Enforcement:** integration-specific allow, block, or review behavior at a verified
   enforcement point.
-- **Storage adapters:** planned SQLite, PostgreSQL, and customer-defined backends.
+- **Storage adapters:** SQLite is implemented; PostgreSQL and customer-defined backends remain planned.
 - **Telemetry:** customer-configured, asynchronous export with redaction.
 - **Bindings:** native Rust API, stable C ABI, then language bindings.
 - **Local service:** optional loopback service for integrations that cannot load a library.
