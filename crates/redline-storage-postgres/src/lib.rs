@@ -63,6 +63,9 @@ impl PostgresTaintStorage {
 fn migrate_schema(client: &mut Client) -> Result<(), TaintStorageError> {
     let mut transaction = client.transaction().map_err(backend_error)?;
     transaction
+        .query_one("SELECT pg_advisory_xact_lock($1)", &[&ADVISORY_LOCK_KEY])
+        .map_err(backend_error)?;
+    transaction
         .batch_execute(&format!(
             "CREATE SCHEMA IF NOT EXISTS {SCHEMA};
              CREATE TABLE IF NOT EXISTS {SCHEMA}.metadata (
