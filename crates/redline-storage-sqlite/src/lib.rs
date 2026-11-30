@@ -6,8 +6,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use redline_core::{
-    Classification, ProvenanceEdge, ProvenanceStatus, TaintId, TaintSnapshot,
-    TaintStorage, TaintStorageError, StoredTaintSnapshot, Transformation, Trust,
+    Classification, ProvenanceEdge, ProvenanceStatus, StoredTaintSnapshot, TaintId, TaintSnapshot,
+    TaintStorage, TaintStorageError, Transformation, Trust,
 };
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -32,36 +32,48 @@ impl SqliteTaintStorage {
     }
 
     fn from_connection(connection: Connection) -> Result<Self, TaintStorageError> {
-        connection.busy_timeout(BUSY_TIMEOUT).map_err(backend_error)?;
-        connection.execute_batch(
-            "PRAGMA journal_mode = WAL;
-             PRAGMA synchronous = FULL;
-             CREATE TABLE IF NOT EXISTS redline_taint_snapshot (
-                 singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-                 revision INTEGER NOT NULL CHECK (revision >= 0),
-                 payload TEXT NOT NULL
-             );",
-        ).map_err(backend_error)?;
+        connection
+            .busy_timeout(BUSY_TIMEOUT)
+            .map_err(backend_error)?;
+        connection
+            .execute_batch(
+                "PRAGMA journal_mode = WAL;
+                 PRAGMA synchronous = FULL;
+                 CREATE TABLE IF NOT EXISTS redline_taint_snapshot (
+                     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                     revision INTEGER NOT NULL CHECK (revision >= 0),
+                     payload TEXT NOT NULL
+                 );",
+            )
+            .map_err(backend_error)?;
         Ok(Self { connection })
     }
 }
 
 impl TaintStorage for SqliteTaintStorage {
     fn load(&self) -> Result<Option<StoredTaintSnapshot>, TaintStorageError> {
-        let stored: Option<(i64, String)> = self.connection.query_row(
-            "SELECT revision, payload FROM redline_taint_snapshot WHERE singleton = 1",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        ).optional().map_err(backend_error)?;
+        let stored: Option<(i64, String)> = self
+            .connection
+            .query_row(
+                "SELECT revision, payload FROM redline_taint_snapshot WHERE singleton = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(backend_error)?;
 
-        stored.map(|(revision, payload)| {
-            let revision = u64::try_from(revision)
-                .map_err(|_| TaintStorageError::Backend("negative stored revision".into()))?;
-            let dto: SnapshotDto = serde_json::from_str(&payload).map_err(backend_error)?;
-            let snapshot = TaintSnapshot::try_from(dto).map_err(backend_error)?;
-            snapshot.validate().map_err(TaintStorageError::InvalidSnapshot)?;
-            Ok(StoredTaintSnapshot { revision, snapshot })
-        }).transpose()
+        stored
+            .map(|(revision, payload)| {
+                let revision = u64::try_from(revision)
+                    .map_err(|_| TaintStorageError::Backend("negative stored revision".into()))?;
+                let dto: SnapshotDto = serde_json::from_str(&payload).map_err(backend_error)?;
+                let snapshot = TaintSnapshot::try_from(dto).map_err(backend_error)?;
+                snapshot
+                    .validate()
+                    .map_err(TaintStorageError::InvalidSnapshot)?;
+                Ok(StoredTaintSnapshot { revision, snapshot })
+            })
+            .transpose()
     }
 
     fn commit(
@@ -69,38 +81,54 @@ impl TaintStorage for SqliteTaintStorage {
         expected_revision: u64,
         snapshot: &TaintSnapshot,
     ) -> Result<u64, TaintStorageError> {
-        snapshot.validate().map_err(TaintStorageError::InvalidSnapshot)?;
+        snapshot
+            .validate()
+            .map_err(TaintStorageError::InvalidSnapshot)?;
         let payload = serde_json::to_string(&SnapshotDto::from(snapshot)).map_err(backend_error)?;
-        let transaction = self.connection
+        let transaction = self
+            .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(backend_error)?;
 
-        let current: Option<i64> = transaction.query_row(
-            "SELECT revision FROM redline_taint_snapshot WHERE singleton = 1",
-            [],
-            |row| row.get(0),
-        ).optional().map_err(backend_error)?;
-        let actual = current.map(|value| {
-            u64::try_from(value)
-                .map_err(|_| TaintStorageError::Backend("negative stored revision".into()))
-        }).transpose()?.unwrap_or(0);
+        let current: Option<i64> = transaction
+            .query_row(
+                "SELECT revision FROM redline_taint_snapshot WHERE singleton = 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(backend_error)?;
+        let actual = current
+            .map(|value| {
+                u64::try_from(value)
+                    .map_err(|_| TaintStorageError::Backend("negative stored revision".into()))
+            })
+            .transpose()?
+            .unwrap_or(0);
 
         if actual != expected_revision {
-            return Err(TaintStorageError::RevisionConflict { expected: expected_revision, actual });
+            return Err(TaintStorageError::RevisionConflict {
+                expected: expected_revision,
+                actual,
+            });
         }
 
-        let next = actual.checked_add(1)
+        let next = actual
+            .checked_add(1)
             .ok_or_else(|| TaintStorageError::Backend("revision overflow".into()))?;
-        let sql_revision = i64::try_from(next)
-            .map_err(|_| TaintStorageError::Backend("revision exceeds SQLite integer range".into()))?;
+        let sql_revision = i64::try_from(next).map_err(|_| {
+            TaintStorageError::Backend("revision exceeds SQLite integer range".into())
+        })?;
 
-        transaction.execute(
-            "INSERT INTO redline_taint_snapshot (singleton, revision, payload)
-             VALUES (1, ?1, ?2)
-             ON CONFLICT(singleton) DO UPDATE
-             SET revision = excluded.revision, payload = excluded.payload",
-            params![sql_revision, payload],
-        ).map_err(backend_error)?;
+        transaction
+            .execute(
+                "INSERT INTO redline_taint_snapshot (singleton, revision, payload)
+                 VALUES (1, ?1, ?2)
+                 ON CONFLICT(singleton) DO UPDATE
+                 SET revision = excluded.revision, payload = excluded.payload",
+                params![sql_revision, payload],
+            )
+            .map_err(backend_error)?;
         transaction.commit().map_err(backend_error)?;
         Ok(next)
     }
@@ -137,17 +165,41 @@ struct EdgeDto {
 }
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum ClassificationDto { Public, Internal, Confidential, Secret }
+enum ClassificationDto {
+    Public,
+    Internal,
+    Confidential,
+    Secret,
+}
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum TrustDto { Trusted, Untrusted, Malicious }
+enum TrustDto {
+    Trusted,
+    Untrusted,
+    Malicious,
+}
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum ProvenanceDto { Preserved, Partial, Unknown, Lost }
+enum ProvenanceDto {
+    Preserved,
+    Partial,
+    Unknown,
+    Lost,
+}
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum TransformationDto {
-    Copy, Read, Write, Concatenate, Encode, Decode, Serialize, Deserialize, Derive, Transfer, Unknown,
+    Copy,
+    Read,
+    Write,
+    Concatenate,
+    Encode,
+    Decode,
+    Serialize,
+    Deserialize,
+    Derive,
+    Transfer,
+    Unknown,
 }
 
 impl From<&TaintSnapshot> for SnapshotDto {
@@ -191,22 +243,36 @@ impl From<&ProvenanceEdge> for EdgeDto {
 }
 impl From<Trust> for TrustDto {
     fn from(value: Trust) -> Self {
-        match value { Trust::Trusted => Self::Trusted, Trust::Untrusted => Self::Untrusted, Trust::Malicious => Self::Malicious }
+        match value {
+            Trust::Trusted => Self::Trusted,
+            Trust::Untrusted => Self::Untrusted,
+            Trust::Malicious => Self::Malicious,
+        }
     }
 }
 impl From<ProvenanceStatus> for ProvenanceDto {
     fn from(value: ProvenanceStatus) -> Self {
-        match value { ProvenanceStatus::Preserved => Self::Preserved, ProvenanceStatus::Partial => Self::Partial, ProvenanceStatus::Unknown => Self::Unknown, ProvenanceStatus::Lost => Self::Lost }
+        match value {
+            ProvenanceStatus::Preserved => Self::Preserved,
+            ProvenanceStatus::Partial => Self::Partial,
+            ProvenanceStatus::Unknown => Self::Unknown,
+            ProvenanceStatus::Lost => Self::Lost,
+        }
     }
 }
 impl From<Transformation> for TransformationDto {
     fn from(value: Transformation) -> Self {
         match value {
-            Transformation::Copy => Self::Copy, Transformation::Read => Self::Read,
-            Transformation::Write => Self::Write, Transformation::Concatenate => Self::Concatenate,
-            Transformation::Encode => Self::Encode, Transformation::Decode => Self::Decode,
-            Transformation::Serialize => Self::Serialize, Transformation::Deserialize => Self::Deserialize,
-            Transformation::Derive => Self::Derive, Transformation::Transfer => Self::Transfer,
+            Transformation::Copy => Self::Copy,
+            Transformation::Read => Self::Read,
+            Transformation::Write => Self::Write,
+            Transformation::Concatenate => Self::Concatenate,
+            Transformation::Encode => Self::Encode,
+            Transformation::Decode => Self::Decode,
+            Transformation::Serialize => Self::Serialize,
+            Transformation::Deserialize => Self::Deserialize,
+            Transformation::Derive => Self::Derive,
+            Transformation::Transfer => Self::Transfer,
             Transformation::Unknown => Self::Unknown,
         }
     }
@@ -214,49 +280,75 @@ impl From<Transformation> for TransformationDto {
 impl TryFrom<SnapshotDto> for TaintSnapshot {
     type Error = String;
     fn try_from(value: SnapshotDto) -> Result<Self, Self::Error> {
-        let records = value.records.into_iter().map(|record| redline_core::TaintRecord {
-            id: TaintId(record.id),
-            classification: match record.classification {
-                ClassificationDto::Public => Classification::Public,
-                ClassificationDto::Internal => Classification::Internal,
-                ClassificationDto::Confidential => Classification::Confidential,
-                ClassificationDto::Secret => Classification::Secret,
-            },
-            trust: record.trust.into(),
-            source: record.source,
-            owner_agent_id: record.owner_agent_id,
-            created_at_unix_ms: record.created_at_unix_ms,
-            labels: record.labels,
-        }).collect();
-        let edges = value.edges.into_iter().map(|edge| ProvenanceEdge {
-            parents: edge.parents.into_iter().map(TaintId).collect(),
-            child: TaintId(edge.child),
-            transformation: edge.transformation.into(),
-            agent_id: edge.agent_id,
-            timestamp_unix_ms: edge.timestamp_unix_ms,
-            status: edge.status.into(),
-        }).collect();
-        Ok(Self { schema_version: value.schema_version, records, edges })
+        let records = value
+            .records
+            .into_iter()
+            .map(|record| redline_core::TaintRecord {
+                id: TaintId(record.id),
+                classification: match record.classification {
+                    ClassificationDto::Public => Classification::Public,
+                    ClassificationDto::Internal => Classification::Internal,
+                    ClassificationDto::Confidential => Classification::Confidential,
+                    ClassificationDto::Secret => Classification::Secret,
+                },
+                trust: record.trust.into(),
+                source: record.source,
+                owner_agent_id: record.owner_agent_id,
+                created_at_unix_ms: record.created_at_unix_ms,
+                labels: record.labels,
+            })
+            .collect();
+        let edges = value
+            .edges
+            .into_iter()
+            .map(|edge| ProvenanceEdge {
+                parents: edge.parents.into_iter().map(TaintId).collect(),
+                child: TaintId(edge.child),
+                transformation: edge.transformation.into(),
+                agent_id: edge.agent_id,
+                timestamp_unix_ms: edge.timestamp_unix_ms,
+                status: edge.status.into(),
+            })
+            .collect();
+        Ok(Self {
+            schema_version: value.schema_version,
+            records,
+            edges,
+        })
     }
 }
 impl From<TrustDto> for Trust {
     fn from(value: TrustDto) -> Self {
-        match value { TrustDto::Trusted => Self::Trusted, TrustDto::Untrusted => Self::Untrusted, TrustDto::Malicious => Self::Malicious }
+        match value {
+            TrustDto::Trusted => Self::Trusted,
+            TrustDto::Untrusted => Self::Untrusted,
+            TrustDto::Malicious => Self::Malicious,
+        }
     }
 }
 impl From<ProvenanceDto> for ProvenanceStatus {
     fn from(value: ProvenanceDto) -> Self {
-        match value { ProvenanceDto::Preserved => Self::Preserved, ProvenanceDto::Partial => Self::Partial, ProvenanceDto::Unknown => Self::Unknown, ProvenanceDto::Lost => Self::Lost }
+        match value {
+            ProvenanceDto::Preserved => Self::Preserved,
+            ProvenanceDto::Partial => Self::Partial,
+            ProvenanceDto::Unknown => Self::Unknown,
+            ProvenanceDto::Lost => Self::Lost,
+        }
     }
 }
 impl From<TransformationDto> for Transformation {
     fn from(value: TransformationDto) -> Self {
         match value {
-            TransformationDto::Copy => Self::Copy, TransformationDto::Read => Self::Read,
-            TransformationDto::Write => Self::Write, TransformationDto::Concatenate => Self::Concatenate,
-            TransformationDto::Encode => Self::Encode, TransformationDto::Decode => Self::Decode,
-            TransformationDto::Serialize => Self::Serialize, TransformationDto::Deserialize => Self::Deserialize,
-            TransformationDto::Derive => Self::Derive, TransformationDto::Transfer => Self::Transfer,
+            TransformationDto::Copy => Self::Copy,
+            TransformationDto::Read => Self::Read,
+            TransformationDto::Write => Self::Write,
+            TransformationDto::Concatenate => Self::Concatenate,
+            TransformationDto::Encode => Self::Encode,
+            TransformationDto::Decode => Self::Decode,
+            TransformationDto::Serialize => Self::Serialize,
+            TransformationDto::Deserialize => Self::Deserialize,
+            TransformationDto::Derive => Self::Derive,
+            TransformationDto::Transfer => Self::Transfer,
             TransformationDto::Unknown => Self::Unknown,
         }
     }
@@ -270,15 +362,17 @@ mod tests {
 
     fn snapshot() -> TaintSnapshot {
         let mut registry = TaintRegistry::default();
-        registry.register_source(TaintRecord {
-            id: TaintId("source-1".into()),
-            classification: Classification::Secret,
-            trust: Trust::Trusted,
-            source: "file://workspace/.env".into(),
-            owner_agent_id: "agent-a".into(),
-            created_at_unix_ms: 1_764_000_000_000,
-            labels: vec!["credential".into()],
-        }).unwrap();
+        registry
+            .register_source(TaintRecord {
+                id: TaintId("source-1".into()),
+                classification: Classification::Secret,
+                trust: Trust::Trusted,
+                source: "file://workspace/.env".into(),
+                owner_agent_id: "agent-a".into(),
+                created_at_unix_ms: 1_764_000_000_000,
+                labels: vec!["credential".into()],
+            })
+            .unwrap();
         registry.snapshot()
     }
 
@@ -287,7 +381,13 @@ mod tests {
         let mut store = SqliteTaintStorage::in_memory().unwrap();
         let expected = snapshot();
         assert_eq!(store.commit(0, &expected).unwrap(), 1);
-        assert_eq!(store.load().unwrap(), Some(StoredTaintSnapshot { revision: 1, snapshot: expected }));
+        assert_eq!(
+            store.load().unwrap(),
+            Some(StoredTaintSnapshot {
+                revision: 1,
+                snapshot: expected
+            })
+        );
     }
 
     #[test]
@@ -310,7 +410,13 @@ mod tests {
         store.commit(0, &original).unwrap();
         let mut replacement = original.clone();
         replacement.records[0].labels = vec!["modified".into()];
-        assert_eq!(store.commit(0, &replacement), Err(TaintStorageError::RevisionConflict { expected: 0, actual: 1 }));
+        assert_eq!(
+            store.commit(0, &replacement),
+            Err(TaintStorageError::RevisionConflict {
+                expected: 0,
+                actual: 1
+            })
+        );
         assert_eq!(store.load().unwrap().unwrap().snapshot, original);
     }
 
@@ -319,7 +425,10 @@ mod tests {
         let mut store = SqliteTaintStorage::in_memory().unwrap();
         let mut invalid = snapshot();
         invalid.schema_version += 1;
-        assert!(matches!(store.commit(0, &invalid), Err(TaintStorageError::InvalidSnapshot(_))));
+        assert!(matches!(
+            store.commit(0, &invalid),
+            Err(TaintStorageError::InvalidSnapshot(_))
+        ));
         assert!(store.load().unwrap().is_none());
     }
 
@@ -331,6 +440,12 @@ mod tests {
         let mut second = SqliteTaintStorage::open(&path).unwrap();
         let expected = snapshot();
         first.commit(0, &expected).unwrap();
-        assert_eq!(second.commit(0, &expected), Err(TaintStorageError::RevisionConflict { expected: 0, actual: 1 }));
+        assert_eq!(
+            second.commit(0, &expected),
+            Err(TaintStorageError::RevisionConflict {
+                expected: 0,
+                actual: 1
+            })
+        );
     }
 }
