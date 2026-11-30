@@ -886,8 +886,17 @@ mod tests {
                 1_764_000_000_100,
             )
             .unwrap();
+        registry
+            .propagate(
+                TaintId("child-2".into()),
+                &[TaintId("child-1".into())],
+                Transformation::Copy,
+                "agent-b",
+                1_764_000_000_200,
+            )
+            .unwrap();
         let mut snapshot = registry.snapshot();
-        snapshot.edges[0].parents[0] = TaintId("child-1".into());
+        snapshot.edges[0].parents[0] = TaintId("child-2".into());
 
         assert!(matches!(
             TaintRegistry::from_snapshot(snapshot),
@@ -963,7 +972,7 @@ mod tests {
 
     #[test]
     fn snapshot_rejects_unsupported_versions() {
-        let mut registry = TaintRegistry::default();
+        let registry = TaintRegistry::default();
         let mut snapshot = registry.snapshot();
         snapshot.schema_version += 1;
         assert!(matches!(
