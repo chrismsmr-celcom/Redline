@@ -493,7 +493,11 @@ mod tests {
     fn unknown_transform_preserves_taint_and_marks_lineage_unknown() {
         let mut registry = TaintRegistry::default();
         registry
-            .register_source(source_record("secret-1", Classification::Secret, Trust::Trusted))
+            .register_source(source_record(
+                "secret-1",
+                Classification::Secret,
+                Trust::Trusted,
+            ))
             .unwrap();
 
         let result = registry
