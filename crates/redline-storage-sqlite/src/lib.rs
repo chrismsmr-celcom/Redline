@@ -684,6 +684,83 @@ mod tests {
         assert_eq!(loaded.snapshot, original);
     }
 
+    fn run_crashing_child(path: &std::path::Path, mode: &str) {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg("tests::crash_child_entrypoint")
+            .arg("--nocapture")
+            .env("REDLINE_SQLITE_CRASH_TEST_PATH", path)
+            .env("REDLINE_SQLITE_CRASH_TEST_MODE", mode)
+            .status()
+            .unwrap();
+        assert!(!status.success(), "crash child unexpectedly exited successfully");
+    }
+
+    // This test is inert in the parent test process. The parent starts this exact
+    // test in a subprocess with an explicit mode; abort simulates process loss.
+    #[test]
+    fn crash_child_entrypoint() {
+        let Ok(mode) = std::env::var("REDLINE_SQLITE_CRASH_TEST_MODE") else {
+            return;
+        };
+        let path = std::env::var("REDLINE_SQLITE_CRASH_TEST_PATH").unwrap();
+        if mode == "uncommitted" {
+            let connection = Connection::open(path).unwrap();
+            let transaction = connection.unchecked_transaction().unwrap();
+            transaction
+                .execute(
+                    "UPDATE redline_taint_snapshot SET revision = 99, payload = 'partial' WHERE singleton = 1",
+                    [],
+                )
+                .unwrap();
+            std::process::abort();
+        } else if mode == "committed" {
+            let mut store = SqliteTaintStorage::open(path).unwrap();
+            store.commit(1, &snapshot()).unwrap();
+            std::process::abort();
+        } else {
+            panic!("unknown crash test mode");
+        }
+    }
+
+    #[test]
+    fn recovers_last_committed_snapshot_after_process_crash_during_write() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("uncommitted-crash.sqlite");
+        let original = snapshot();
+        {
+            let mut store = SqliteTaintStorage::open(&path).unwrap();
+            store.commit(0, &original).unwrap();
+        }
+
+        run_crashing_child(&path, "uncommitted");
+
+        let reopened = SqliteTaintStorage::open(&path).unwrap();
+        reopened.verify_integrity().unwrap();
+        let recovered = reopened.load().unwrap().unwrap();
+        assert_eq!(recovered.revision, 1);
+        assert_eq!(recovered.snapshot, original);
+    }
+
+    #[test]
+    fn recovers_committed_snapshot_after_process_crash() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("committed-crash.sqlite");
+        let original = snapshot();
+        {
+            let mut store = SqliteTaintStorage::open(&path).unwrap();
+            store.commit(0, &original).unwrap();
+        }
+
+        run_crashing_child(&path, "committed");
+
+        let reopened = SqliteTaintStorage::open(&path).unwrap();
+        reopened.verify_integrity().unwrap();
+        let recovered = reopened.load().unwrap().unwrap();
+        assert_eq!(recovered.revision, 2);
+        assert_eq!(recovered.snapshot, original);
+    }
+
     #[test]
     fn independent_connections_cannot_overwrite_a_newer_revision() {
         let dir = tempdir().unwrap();
