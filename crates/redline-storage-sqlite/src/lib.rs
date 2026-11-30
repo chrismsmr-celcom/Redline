@@ -373,6 +373,15 @@ mod tests {
                 labels: vec!["credential".into()],
             })
             .unwrap();
+        registry
+            .propagate(
+                TaintId("child-1".into()),
+                &[TaintId("source-1".into())],
+                Transformation::Encode,
+                "agent-b",
+                1_764_000_000_100,
+            )
+            .unwrap();
         registry.snapshot()
     }
 
@@ -430,6 +439,35 @@ mod tests {
             Err(TaintStorageError::InvalidSnapshot(_))
         ));
         assert!(store.load().unwrap().is_none());
+    }
+
+    #[test]
+    fn successful_replacements_advance_the_revision() {
+        let mut store = SqliteTaintStorage::in_memory().unwrap();
+        let original = snapshot();
+        assert_eq!(store.commit(0, &original).unwrap(), 1);
+
+        let mut replacement = original.clone();
+        replacement.records[0].labels = vec!["updated".into()];
+        assert_eq!(store.commit(1, &replacement).unwrap(), 2);
+        let loaded = store.load().unwrap().unwrap();
+        assert_eq!(loaded.revision, 2);
+        assert_eq!(loaded.snapshot, replacement);
+    }
+
+    #[test]
+    fn malformed_persisted_json_returns_an_error() {
+        let store = SqliteTaintStorage::in_memory().unwrap();
+        store
+            .connection
+            .execute(
+                "INSERT INTO redline_taint_snapshot (singleton, revision, payload)
+                 VALUES (1, 1, '{invalid-json')",
+                [],
+            )
+            .unwrap();
+
+        assert!(matches!(store.load(), Err(TaintStorageError::Backend(_))));
     }
 
     #[test]
