@@ -320,7 +320,7 @@ impl TaintSnapshot {
 
             let mut parents = std::collections::HashSet::with_capacity(edge.parents.len());
             for parent in &edge.parents {
-                if !ids.contains(parent) || parent == &edge.child || !parents.insert(parent) {
+                if !ids.contains(parent) || parent == &edge.child || !parents.insert(parent.clone()) {
                     return Err(TaintError::InvalidProvenanceEdge);
                 }
                 outgoing
