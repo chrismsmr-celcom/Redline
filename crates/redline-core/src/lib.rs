@@ -261,6 +261,7 @@ pub enum TaintError {
     MissingSnapshotChild(TaintId),
     DuplicateProvenanceChild(TaintId),
     InvalidProvenanceEdge,
+    CyclicProvenance,
 }
 
 /// Version of the persisted taint/provenance snapshot format.
@@ -300,6 +301,11 @@ impl TaintSnapshot {
         }
 
         let mut children = std::collections::HashSet::with_capacity(self.edges.len());
+        let mut outgoing: std::collections::HashMap<TaintId, Vec<TaintId>> =
+            std::collections::HashMap::new();
+        let mut indegree: std::collections::HashMap<TaintId, usize> =
+            ids.iter().cloned().map(|id| (id, 0)).collect();
+
         for edge in &self.edges {
             if edge.parents.is_empty() || edge.agent_id.trim().is_empty() {
                 return Err(TaintError::InvalidProvenanceEdge);
@@ -316,6 +322,11 @@ impl TaintSnapshot {
                 if !ids.contains(parent) || parent == &edge.child || !parents.insert(parent) {
                     return Err(TaintError::InvalidProvenanceEdge);
                 }
+                outgoing
+                    .entry(parent.clone())
+                    .or_default()
+                    .push(edge.child.clone());
+                *indegree.get_mut(&edge.child).expect("child exists") += 1;
             }
 
             let expected_status = match edge.transformation {
@@ -326,6 +337,27 @@ impl TaintSnapshot {
             if edge.status != expected_status {
                 return Err(TaintError::InvalidProvenanceEdge);
             }
+        }
+
+        let mut ready: std::collections::VecDeque<_> = indegree
+            .iter()
+            .filter_map(|(id, degree)| (*degree == 0).then_some(id.clone()))
+            .collect();
+        let mut visited = 0;
+        while let Some(parent) = ready.pop_front() {
+            visited += 1;
+            if let Some(children) = outgoing.get(&parent) {
+                for child in children {
+                    let degree = indegree.get_mut(child).expect("child exists");
+                    *degree -= 1;
+                    if *degree == 0 {
+                        ready.push_back(child.clone());
+                    }
+                }
+            }
+        }
+        if visited != self.records.len() {
+            return Err(TaintError::CyclicProvenance);
         }
         Ok(())
     }
@@ -707,6 +739,128 @@ mod tests {
             Trust::Trusted,
         ));
         assert_eq!(result, Err(TaintError::DuplicateTaintId));
+    }
+
+    #[test]
+    fn snapshot_round_trip_preserves_records_and_lineage() {
+        let mut registry = TaintRegistry::default();
+        registry
+            .register_source(source_record(
+                "secret-1",
+                Classification::Secret,
+                Trust::Untrusted,
+            ))
+            .unwrap();
+        registry
+            .propagate(
+                TaintId("copy-1".into()),
+                &[TaintId("secret-1".into())],
+                Transformation::Copy,
+                "agent-b",
+                1_764_000_000_100,
+            )
+            .unwrap();
+
+        let snapshot = registry.snapshot();
+        snapshot.validate().unwrap();
+        let restored = TaintRegistry::from_snapshot(snapshot.clone()).unwrap();
+
+        assert_eq!(restored.snapshot(), snapshot);
+        assert_eq!(
+            restored.get(&TaintId("copy-1".into())).unwrap().classification,
+            Classification::Secret
+        );
+        assert_eq!(restored.edges().len(), 1);
+    }
+
+    #[test]
+    fn snapshot_records_are_sorted_for_deterministic_exports() {
+        let mut registry = TaintRegistry::default();
+        registry
+            .register_source(source_record(
+                "z-source",
+                Classification::Public,
+                Trust::Trusted,
+            ))
+            .unwrap();
+        registry
+            .register_source(source_record(
+                "a-source",
+                Classification::Internal,
+                Trust::Trusted,
+            ))
+            .unwrap();
+
+        let snapshot = registry.snapshot();
+        assert_eq!(snapshot.records[0].id, TaintId("a-source".into()));
+        assert_eq!(snapshot.records[1].id, TaintId("z-source".into()));
+    }
+
+    #[test]
+    fn snapshot_rejects_unknown_parent_references() {
+        let mut registry = TaintRegistry::default();
+        registry
+            .register_source(source_record(
+                "source-1",
+                Classification::Secret,
+                Trust::Trusted,
+            ))
+            .unwrap();
+        registry
+            .propagate(
+                TaintId("child-1".into()),
+                &[TaintId("source-1".into())],
+                Transformation::Copy,
+                "agent-b",
+                1_764_000_000_100,
+            )
+            .unwrap();
+        let mut snapshot = registry.snapshot();
+        snapshot.edges[0].parents[0] = TaintId("missing".into());
+
+        assert_eq!(
+            TaintRegistry::from_snapshot(snapshot),
+            Err(TaintError::InvalidProvenanceEdge)
+        );
+    }
+
+    #[test]
+    fn snapshot_rejects_cycles() {
+        let mut registry = TaintRegistry::default();
+        registry
+            .register_source(source_record(
+                "source-1",
+                Classification::Secret,
+                Trust::Trusted,
+            ))
+            .unwrap();
+        registry
+            .propagate(
+                TaintId("child-1".into()),
+                &[TaintId("source-1".into())],
+                Transformation::Copy,
+                "agent-b",
+                1_764_000_000_100,
+            )
+            .unwrap();
+        let mut snapshot = registry.snapshot();
+        snapshot.edges[0].parents[0] = TaintId("child-1".into());
+
+        assert_eq!(
+            TaintRegistry::from_snapshot(snapshot),
+            Err(TaintError::CyclicProvenance)
+        );
+    }
+
+    #[test]
+    fn snapshot_rejects_unsupported_versions() {
+        let mut registry = TaintRegistry::default();
+        let mut snapshot = registry.snapshot();
+        snapshot.schema_version += 1;
+        assert_eq!(
+            TaintRegistry::from_snapshot(snapshot),
+            Err(TaintError::UnsupportedSnapshotVersion)
+        );
     }
 
     fn event(
