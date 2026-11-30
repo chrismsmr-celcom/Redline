@@ -101,7 +101,7 @@ fn migrate_schema(connection: &Connection) -> Result<(), TaintStorageError> {
                     payload TEXT NOT NULL
                 );
                 PRAGMA user_version = 1;
-                PRAGMA application_id = 1380203598;",
+                PRAGMA application_id = 1380207694;",
             )
             .map_err(backend_error)?;
     }
