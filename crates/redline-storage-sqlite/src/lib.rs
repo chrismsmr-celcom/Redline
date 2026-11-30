@@ -70,9 +70,7 @@ impl SqliteTaintStorage {
 }
 
 fn migrate_schema(connection: &Connection) -> Result<(), TaintStorageError> {
-    let transaction = connection
-        .unchecked_transaction()
-        .map_err(backend_error)?;
+    let transaction = connection.unchecked_transaction().map_err(backend_error)?;
     let application_id: i64 = transaction
         .pragma_query_value(None, "application_id", |row| row.get(0))
         .map_err(backend_error)?;
@@ -134,12 +132,15 @@ fn validate_table_schema(connection: &Connection) -> Result<(), TaintStorageErro
         ("payload", "TEXT", 1, 0),
     ];
     if columns.len() != expected.len()
-        || columns.iter().zip(expected.iter()).any(|(actual, expected)| {
-            actual.0 != expected.0
-                || !actual.1.eq_ignore_ascii_case(expected.1)
-                || actual.2 != expected.2
-                || actual.3 != expected.3
-        })
+        || columns
+            .iter()
+            .zip(expected.iter())
+            .any(|(actual, expected)| {
+                actual.0 != expected.0
+                    || !actual.1.eq_ignore_ascii_case(expected.1)
+                    || actual.2 != expected.2
+                    || actual.3 != expected.3
+            })
     {
         return Err(TaintStorageError::Backend(
             "redline_taint_snapshot has an incompatible schema".into(),
@@ -631,7 +632,9 @@ mod tests {
             .pragma_update(None, "user_version", CURRENT_DATABASE_SCHEMA_VERSION + 1)
             .unwrap();
         let result = SqliteTaintStorage::from_connection(connection);
-        assert!(matches!(result, Err(TaintStorageError::Backend(message)) if message.contains("newer than supported")));
+        assert!(
+            matches!(result, Err(TaintStorageError::Backend(message)) if message.contains("newer than supported"))
+        );
     }
 
     #[test]
