@@ -320,7 +320,8 @@ impl TaintSnapshot {
 
             let mut parents = std::collections::HashSet::with_capacity(edge.parents.len());
             for parent in &edge.parents {
-                if !ids.contains(parent) || parent == &edge.child || !parents.insert(parent.clone()) {
+                if !ids.contains(parent) || parent == &edge.child || !parents.insert(parent.clone())
+                {
                     return Err(TaintError::InvalidProvenanceEdge);
                 }
                 outgoing
@@ -810,7 +811,10 @@ mod tests {
 
         assert_eq!(restored.snapshot(), snapshot);
         assert_eq!(
-            restored.get(&TaintId("copy-1".into())).unwrap().classification,
+            restored
+                .get(&TaintId("copy-1".into()))
+                .unwrap()
+                .classification,
             Classification::Secret
         );
         assert_eq!(restored.edges().len(), 1);
