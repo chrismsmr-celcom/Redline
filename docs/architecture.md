@@ -26,7 +26,8 @@ local service must call this same engine rather than reimplementing policy logic
 - **Storage contract:** versioned metadata-only snapshots, structural graph validation,
   optimistic revision checks, and an atomic commit requirement.
 - **SQLite adapter:** isolated crate using WAL, FULL synchronous commits, a dedicated
-  snapshot table, and IMMEDIATE transactions for compare-and-swap writes.
+  snapshot table, IMMEDIATE transactions for compare-and-swap writes, versioned schema
+  migrations, database identity checks, and integrity verification.
 - **Enforcement:** integration-specific allow, block, or review behavior at a verified
   enforcement point.
 - **Storage adapters:** SQLite is implemented; PostgreSQL and customer-defined backends remain planned.
