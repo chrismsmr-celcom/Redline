@@ -4,7 +4,7 @@
 
 The core defines a versioned, metadata-only taint snapshot and the storage adapter
 contract. The separate redline-storage-sqlite crate implements the first durable backend.
-PostgreSQL remains a planned adapter.
+The `redline-storage-postgres` crate now implements the same contract using a dedicated `redline` schema.
 
 ## Contract
 
@@ -41,15 +41,36 @@ The shared suite verifies:
 - stale expected revisions return a conflict and preserve the latest committed state
 - invalid snapshot versions are rejected without changing committed state
 
-Backend-specific guarantees are tested separately by each adapter. For SQLite, this
-includes file reopen, independent-connection conflicts, migration behavior, integrity
-checks, transaction rollback, and process-crash recovery. A future PostgreSQL adapter
-should run the same shared suite in addition to PostgreSQL-specific concurrency,
-restart, migration, and failure tests.
+Backend-specific guarantees are tested separately by each adapter. SQLite covers file
+reopen, independent-connection conflicts, migration behavior, integrity checks,
+transaction rollback, and process-crash recovery. PostgreSQL runs the shared suite and
+adds independent-connection revision checks and reconnect recovery. Further PostgreSQL
+coverage for migration upgrades and injected transaction failures remains required before
+making stronger operational durability claims.
 
 See ADR 0002 (adr/0002-versioned-taint-storage.md) for the storage contract decision,
 ADR 0003 (adr/0003-sqlite-storage-adapter.md) for the first backend, and ADR 0004
 (adr/0004-sqlite-hardening.md) for migration and integrity policy.
+
+## PostgreSQL implementation
+
+The `redline-storage-postgres` crate owns the synchronous `postgres` client, native TLS,
+Serde, and JSON dependencies. It does not add database dependencies to `redline-core`.
+
+- Uses a dedicated `redline` schema with `metadata` and `taint_snapshot` tables.
+- Stores a single JSONB snapshot and a monotonically increasing BIGINT revision.
+- Uses a transaction-scoped PostgreSQL advisory lock before reading the current revision;
+  this also serializes first commits when no snapshot row exists to lock.
+- Locks an existing snapshot row with `SELECT ... FOR UPDATE` and compares the expected
+  revision in the same transaction as the upsert.
+- Validates snapshots before writing and after loading; persisted DTOs reject unknown fields.
+- Tracks a separate physical schema version and application identity, and rejects newer
+  versions, unknown identities, and incompatible table layouts.
+- Uses native TLS certificate validation by default. Connection policy and server-side
+  durability settings remain deployment responsibilities.
+
+The initial PostgreSQL schema version is 1. No automatic migration from an unknown or
+older layout is attempted; the adapter fails rather than guessing or rewriting data.
 
 ## Persisted data
 
@@ -106,7 +127,7 @@ stored data returns an error. No automatic destructive repair is attempted.
 ## Adapter isolation
 
 - SQLite uses a dedicated Redline table namespace.
-- PostgreSQL uses a dedicated schema where practical.
+- PostgreSQL uses the dedicated `redline` schema.
 - Adapters must not modify customer business tables.
 - Use least-privilege credentials.
 - Migrations are versioned and reversible where feasible.
