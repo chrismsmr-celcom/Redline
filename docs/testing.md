@@ -23,7 +23,7 @@ confidentiality/trust dimensions, event schema rejection, missing identity rejec
 destination validation, source registration, multi-parent taint merging, copy/encode
 propagation, derivation uncertainty, unknown transformations, invalid lineage references,
 deterministic snapshot export, snapshot restoration, unsupported snapshot versions,
-missing references, and cyclic provenance rejection.
+missing references, classification/trust downgrade attempts, and cyclic provenance rejection.
 
 The storage adapter contract is defined, but no concrete backend or adapter conformance
 suite exists yet. Those tests belong with the first backend implementation.
