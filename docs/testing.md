@@ -30,8 +30,13 @@ reopening a file-backed database, stale-revision rejection without overwriting c
 state, invalid snapshot rejection before writes, conflicts across independent connections,
 version-zero migration without data loss, future-schema rejection, foreign-database
 rejection, incompatible-table rejection, and rollback after a simulated write failure.
-SQLite integrity verification is exercised on open. PostgreSQL and other adapter
-conformance suites remain future work.
+SQLite integrity verification is exercised on open. Process-level crash tests launch
+a child test process that aborts during an uncommitted WAL transaction and immediately
+after a committed replacement. A marker confirms the child reached the intentional abort
+point. Reopening must recover the prior committed snapshot in the first case and the new
+committed snapshot in the second; both paths run an integrity check and validate the
+recovered revision and payload. PostgreSQL and other adapter conformance suites remain
+future work.
 
 Run locally:
 
