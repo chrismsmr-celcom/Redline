@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const CURRENT_DATABASE_SCHEMA_VERSION: i64 = 1;
+const REDLINE_APPLICATION_ID: i64 = 0x5244_4C4E;
 
 /// SQLite-backed implementation of the core storage contract.
 pub struct SqliteTaintStorage {
@@ -39,7 +40,9 @@ impl SqliteTaintStorage {
         connection
             .execute_batch(
                 "PRAGMA journal_mode = WAL;
-                 PRAGMA synchronous = FULL;",
+                 PRAGMA synchronous = FULL;
+                 PRAGMA foreign_keys = ON;
+                 PRAGMA trusted_schema = OFF;",
             )
             .map_err(backend_error)?;
         migrate_schema(&connection)?;
@@ -70,6 +73,15 @@ fn migrate_schema(connection: &Connection) -> Result<(), TaintStorageError> {
     let transaction = connection
         .unchecked_transaction()
         .map_err(backend_error)?;
+    let application_id: i64 = transaction
+        .pragma_query_value(None, "application_id", |row| row.get(0))
+        .map_err(backend_error)?;
+    if application_id != 0 && application_id != REDLINE_APPLICATION_ID {
+        return Err(TaintStorageError::Backend(
+            "database belongs to a different SQLite application".into(),
+        ));
+    }
+
     let version: i64 = transaction
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(backend_error)?;
@@ -88,7 +100,8 @@ fn migrate_schema(connection: &Connection) -> Result<(), TaintStorageError> {
                     revision INTEGER NOT NULL CHECK (revision >= 0),
                     payload TEXT NOT NULL
                 );
-                PRAGMA user_version = 1;",
+                PRAGMA user_version = 1;
+                PRAGMA application_id = 1380203598;",
             )
             .map_err(backend_error)?;
     }
@@ -224,12 +237,14 @@ fn backend_error(error: impl std::fmt::Display) -> TaintStorageError {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SnapshotDto {
     schema_version: u16,
     records: Vec<RecordDto>,
     edges: Vec<EdgeDto>,
 }
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RecordDto {
     id: String,
     classification: ClassificationDto,
@@ -240,6 +255,7 @@ struct RecordDto {
     labels: Vec<String>,
 }
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct EdgeDto {
     parents: Vec<String>,
     child: String,
@@ -563,6 +579,11 @@ mod tests {
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
         assert_eq!(version, CURRENT_DATABASE_SCHEMA_VERSION);
+        let application_id: i64 = store
+            .connection
+            .pragma_query_value(None, "application_id", |row| row.get(0))
+            .unwrap();
+        assert_eq!(application_id, REDLINE_APPLICATION_ID);
         store.verify_integrity().unwrap();
     }
 
@@ -587,6 +608,20 @@ mod tests {
             .unwrap();
         assert_eq!(version, CURRENT_DATABASE_SCHEMA_VERSION);
         assert_eq!(migrated.load().unwrap().unwrap().snapshot, expected);
+    }
+
+    #[test]
+    fn refuses_database_owned_by_another_application() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .pragma_update(None, "application_id", 123_456)
+            .unwrap();
+        let result = SqliteTaintStorage::from_connection(connection);
+        assert!(matches!(
+            result,
+            Err(TaintStorageError::Backend(message))
+                if message.contains("different SQLite application")
+        ));
     }
 
     #[test]
