@@ -693,7 +693,10 @@ mod tests {
             .env("REDLINE_SQLITE_CRASH_TEST_MODE", mode)
             .status()
             .unwrap();
-        assert!(!status.success(), "crash child unexpectedly exited successfully");
+        assert!(
+            !status.success(),
+            "crash child unexpectedly exited successfully"
+        );
     }
 
     // This test is inert in the parent test process. The parent starts this exact
