@@ -25,8 +25,10 @@ propagation, derivation uncertainty, unknown transformations, invalid lineage re
 deterministic snapshot export, snapshot restoration, unsupported snapshot versions,
 missing references, classification/trust downgrade attempts, and cyclic provenance rejection.
 
-The storage adapter contract is defined, but no concrete backend or adapter conformance
-suite exists yet. Those tests belong with the first backend implementation.
+The SQLite adapter includes tests for initial commit, snapshot reload, recovery after
+reopening a file-backed database, stale-revision rejection without overwriting committed
+state, invalid snapshot rejection before writes, and conflicts across independent
+connections. PostgreSQL and other adapter conformance suites remain future work.
 
 Run locally:
 
