@@ -23,9 +23,9 @@ external LLM, or remote policy service.
 
 > **Project status:** early development. The repository includes the initial Rust core,
 > deterministic policy evaluator, in-memory taint/provenance registry, metadata-only
-> storage contract, SQLite persistence adapter, and the first standalone secret detection
-> crate. Git monitoring, agent integrations, dashboard, and PostgreSQL storage are not
-> yet implemented.
+> storage contract, SQLite persistence adapter, secret detection crate, and the first
+> detection-to-lineage bridge. Git monitoring, agent integrations, dashboard, and
+> PostgreSQL storage are not yet implemented.
 
 ## Why Redline
 
@@ -36,7 +36,8 @@ Redline is being designed to provide a runtime layer between agents and the oper
 they perform:
 
 - Detect known credential patterns in caller-provided text.
-- Track sensitive data and its provenance across observable operations.
+- Correlate repeated detections using locally keyed fingerprints.
+- Track observed secret occurrences and their provenance metadata.
 - Evaluate the destination before sensitive data leaves a trusted boundary.
 - Apply explicit **ALLOW**, **BLOCK**, or **REVIEW** decisions.
 - Preserve uncertainty when a transformation or data flow cannot be observed.
@@ -91,29 +92,25 @@ integrations. Each adapter will need documented observation and enforcement cove
    (where supported)
 ```
 
-This is the intended architecture. Detection and the initial provenance engine are
-implemented as libraries. Persistent provenance, bindings, Git monitoring, dashboard,
-and agent integrations remain under development.
+This is the intended architecture. Detection, initial provenance, and the detection-to-lineage
+bridge are implemented as libraries. Persistent provenance, bindings, Git monitoring,
+dashboard, and agent integrations remain under development.
 
 ## Current implementation
 
 - Rust workspace and `redline-core` crate.
-- Normalized agent event model.
+- Normalized agent event model and deterministic policy decisions.
 - Separate confidentiality and trust dimensions.
-- Separate source and destination trust fields.
-- Provenance visibility states.
-- Deterministic `ALLOW`, `BLOCK`, and `REVIEW` decisions.
 - In-memory taint propagation and provenance graph.
-- Versioned metadata-only taint snapshots with validation and restoration.
-- Storage adapter contract with atomic commit and revision-conflict semantics.
-- SQLite adapter with WAL, durable commits, restart recovery, revision compare-and-swap,
-  schema migrations, database identity checks, and integrity verification.
-- Reusable storage adapter conformance suite, currently exercised by SQLite.
-- Initial `redline-detection` crate with deterministic rules for common provider tokens,
-  JWT-shaped values, private-key markers, and credential assignments.
-- Keyed BLAKE3 fingerprints; findings do not include matched values or source excerpts.
-- Unit tests for propagation, lineage, snapshot validation, event/policy behavior,
-  and secret detection.
+- Observed-location propagation without storing file contents.
+- Versioned metadata-only taint snapshots and validation.
+- SQLite persistence adapter and storage conformance suite.
+- `redline-detection`: deterministic rules for common provider tokens, JWT-shaped values,
+  private-key markers, and credential assignments.
+- Keyed BLAKE3 fingerprints; detection findings contain no matched values or excerpts.
+- `redline-lineage`: links detections to taint records, correlates repeated fingerprints,
+  creates observed-occurrence edges, and queries ancestor/descendant lineage.
+- Tests for detection, idempotent ingestion, cross-location correlation, and graph queries.
 - GitHub Actions checks for formatting, linting, tests, and Rust documentation.
 
 ### Planned components
@@ -122,6 +119,7 @@ and agent integrations remain under development.
 | --- | --- |
 | Rust core and decision model | Initial implementation |
 | In-memory taint propagation and provenance | Implemented |
+| Detection-to-lineage bridge and graph queries | Initial implementation |
 | Versioned snapshot and storage contract | Implemented |
 | Initial secret detection catalogue | Implemented; coverage is not exhaustive |
 | SQLite adapter | Implemented |
@@ -143,9 +141,8 @@ cd Redline
 cargo test --workspace
 ```
 
-The workspace tests exercise the core, storage adapter, and detector. The detector is
-currently a library API; it does not yet provide a command-line scanner or automatic
-repository traversal.
+The detector and lineage components are currently library APIs. They do not yet provide
+a command-line scanner, automatic repository traversal, or agent runtime hooks.
 
 ## Development
 
@@ -166,6 +163,7 @@ applicable, and documentation in the same change.
 - [Architecture](docs/architecture.md)
 - [Security model](docs/security-model.md)
 - [Secret detection](docs/detection.md)
+- [Secret lineage](docs/lineage.md)
 - [API contracts](docs/api-contracts.md)
 - [Storage design](docs/storage.md)
 - [Telemetry](docs/telemetry.md)
