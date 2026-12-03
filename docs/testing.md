@@ -6,6 +6,9 @@ Every feature must ship with tests and documentation in the same change.
 
 - **Unit:** schema-version validation, required event identity, timestamp representation,
   destination invariants, classification, taint propagation, snapshot validation, and policy rules.
+- **Detection:** provider token fixtures, credential assignment patterns, private-key
+  markers, location offsets, deterministic ordering, keyed fingerprint stability, and
+  assertions that finding debug output never includes matched values.
 - **Integration:** complete event-to-decision flow and real enforcement adapters.
 - **Storage conformance:** atomic snapshot replacement, revision conflicts, deduplication,
   ordering, retries, retention, deletion, partial failure, and adapter capability declarations.
@@ -25,6 +28,11 @@ propagation, derivation uncertainty, unknown transformations, invalid lineage re
 deterministic snapshot export, snapshot restoration, unsupported snapshot versions,
 missing references, classification/trust downgrade attempts, and cyclic provenance rejection.
 
+The detection crate uses synthetic-only fixtures for supported provider token patterns,
+credential assignments, private-key markers, line and byte-column reporting, keyed
+fingerprints, deterministic ordering, and ensuring matched values are absent from
+finding metadata.
+
 The shared redline-storage-test-suite is run against SQLite through an integration
 test. It verifies empty-store behavior, revision progression, snapshot round trips,
 stale-revision conflict handling, and preservation of committed state after rejected
@@ -33,14 +41,8 @@ writes.
 The SQLite adapter also includes backend-specific tests for recovery after reopening a
 file-backed database, conflicts across independent connections, version-zero migration
 without data loss, future-schema rejection, foreign-database rejection, incompatible-table
-rejection, rollback after a simulated write failure, and process-crash recovery.
-SQLite integrity verification is exercised on open. Process-level crash tests launch
-a child test process that aborts during an uncommitted WAL transaction and immediately
-after a committed replacement. A marker confirms the child reached the intentional abort
-point. Reopening must recover the prior committed snapshot in the first case and the new
-committed snapshot in the second; both paths run an integrity check and validate the
-recovered revision and payload. PostgreSQL and other adapter conformance suites remain
-future work.
+rejection, rollback after a simulated write failure, and process-crash recovery. Process
+crash tests must remain isolated from ordinary production operations.
 
 Run locally:
 
@@ -52,4 +54,4 @@ cargo doc --workspace --no-deps
 ```
 
 Do not publish performance numbers until they are measured on a documented machine
-and workload.
+and workload. Never use real credentials in test fixtures.
