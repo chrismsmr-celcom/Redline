@@ -1,0 +1,15 @@
+[package]
+name = "redline-lineage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Secret observation ingestion and lineage queries for Redline"
+
+[dependencies]
+blake3 = "1"
+redline-core = { path = "../redline-core" }
+redline-detection = { path = "../redline-detection" }
+
+[lints]
+workspace = true
