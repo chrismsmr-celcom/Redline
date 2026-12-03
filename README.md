@@ -21,10 +21,11 @@ integration points.
 It is designed to run inside the customer's environment. No mandatory Redline cloud,
 external LLM, or remote policy service.
 
-> **Project status:** early development. The current repository contains the initial Rust
-> core, deterministic policy evaluator, in-memory taint/provenance registry, and a
-> versioned metadata-only storage contract, and a SQLite persistence adapter. Agent
-> integrations and PostgreSQL storage are not yet implemented.
+> **Project status:** early development. The repository includes the initial Rust core,
+> deterministic policy evaluator, in-memory taint/provenance registry, metadata-only
+> storage contract, SQLite persistence adapter, and the first standalone secret detection
+> crate. Git monitoring, agent integrations, dashboard, and PostgreSQL storage are not
+> yet implemented.
 
 ## Why Redline
 
@@ -34,6 +35,7 @@ systems. Prompt instructions alone are not a reliable security boundary.
 Redline is being designed to provide a runtime layer between agents and the operations
 they perform:
 
+- Detect known credential patterns in caller-provided text.
 - Track sensitive data and its provenance across observable operations.
 - Evaluate the destination before sensitive data leaves a trusted boundary.
 - Apply explicit **ALLOW**, **BLOCK**, or **REVIEW** decisions.
@@ -59,8 +61,8 @@ integrations. Each adapter will need documented observation and enforcement cove
 <p align="center">
   <img src="https://img.shields.io/badge/Claude_Code-planned-6B5B95?logo=anthropic&logoColor=white" alt="Claude Code planned" />
   <img src="https://img.shields.io/badge/OpenAI_Codex-planned-555555?logo=openai&logoColor=white" alt="OpenAI Codex planned" />
-  <img src="https://img.shields.io/badge/Cursor-planned-222222?logo=cursor&logoColor=white" alt="Cursor planned" />
-  <img src="https://img.shields.io/badge/MCP-planned-444444?logo=modelcontextprotocol&logoColor=white" alt="MCP planned" />
+  <img src="https://img.shields.io/badge/Cursor-planned-222222?logo=cursor" alt="Cursor planned" />
+  <img src="https://img.shields.io/badge/MCP-planned-444444?logo=modelcontextprotocol" alt="MCP planned" />
 </p>
 
 ## How it fits
@@ -76,7 +78,7 @@ integrations. Each adapter will need documented observation and enforcement cove
   |   Redline runtime   |
   |                     |
   |  Event validation   |
-  |  Detection          |
+  |  Secret detection   |
   |  Taint & provenance |
   |  Policy evaluation  |
   +---------------------+
@@ -89,8 +91,9 @@ integrations. Each adapter will need documented observation and enforcement cove
    (where supported)
 ```
 
-This is the intended architecture. Detection, persistent provenance, storage adapters,
-bindings, and agent integrations are still under development.
+This is the intended architecture. Detection and the initial provenance engine are
+implemented as libraries. Persistent provenance, bindings, Git monitoring, dashboard,
+and agent integrations remain under development.
 
 ## Current implementation
 
@@ -103,9 +106,14 @@ bindings, and agent integrations are still under development.
 - In-memory taint propagation and provenance graph.
 - Versioned metadata-only taint snapshots with validation and restoration.
 - Storage adapter contract with atomic commit and revision-conflict semantics.
-- SQLite adapter with WAL, durable commits, restart recovery, revision compare-and-swap, schema migrations, database identity checks, and integrity verification.
+- SQLite adapter with WAL, durable commits, restart recovery, revision compare-and-swap,
+  schema migrations, database identity checks, and integrity verification.
 - Reusable storage adapter conformance suite, currently exercised by SQLite.
-- Unit tests for propagation, lineage, snapshot validation, and event/policy behavior.
+- Initial `redline-detection` crate with deterministic rules for common provider tokens,
+  JWT-shaped values, private-key markers, and credential assignments.
+- Keyed BLAKE3 fingerprints; findings do not include matched values or source excerpts.
+- Unit tests for propagation, lineage, snapshot validation, event/policy behavior,
+  and secret detection.
 - GitHub Actions checks for formatting, linting, tests, and Rust documentation.
 
 ### Planned components
@@ -115,14 +123,15 @@ bindings, and agent integrations are still under development.
 | Rust core and decision model | Initial implementation |
 | In-memory taint propagation and provenance | Implemented |
 | Versioned snapshot and storage contract | Implemented |
-| Secret detection pipeline | Planned |
+| Initial secret detection catalogue | Implemented; coverage is not exhaustive |
 | SQLite adapter | Implemented |
+| Git change monitoring | Planned |
 | PostgreSQL adapter | Planned |
-| Custom storage backend implementations | Planned |
 | Python and Node.js bindings | Planned |
 | Stable C ABI | Planned |
 | Optional local service | Planned |
-| MCP and coding-agent adapters | Planned |
+| Dashboard | Planned |
+| Claude Code, Codex, Cursor and MCP adapters | Planned |
 
 ## Quick start
 
@@ -134,8 +143,9 @@ cd Redline
 cargo test --workspace
 ```
 
-The current command runs the core test suite. It does not install an agent integration or
-enable system-wide interception.
+The workspace tests exercise the core, storage adapter, and detector. The detector is
+currently a library API; it does not yet provide a command-line scanner or automatic
+repository traversal.
 
 ## Development
 
@@ -155,6 +165,7 @@ applicable, and documentation in the same change.
 
 - [Architecture](docs/architecture.md)
 - [Security model](docs/security-model.md)
+- [Secret detection](docs/detection.md)
 - [API contracts](docs/api-contracts.md)
 - [Storage design](docs/storage.md)
 - [Telemetry](docs/telemetry.md)
