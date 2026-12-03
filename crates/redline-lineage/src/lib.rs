@@ -172,11 +172,7 @@ fn finding_labels(finding: &DetectionFinding, report: &DetectionReport) -> Vec<S
 fn occurrence_id(finding: &DetectionFinding, report: &DetectionReport) -> TaintId {
     let material = format!(
         "{}\n{}\n{}\n{}\n{}",
-        finding.fingerprint,
-        report.source,
-        finding.byte_start,
-        finding.byte_end,
-        finding.rule_id
+        finding.fingerprint, report.source, finding.byte_start, finding.byte_end, finding.rule_id
     );
     let digest = blake3::hash(material.as_bytes());
     TaintId(format!("occurrence:{}", to_hex(digest.as_bytes())))
@@ -276,10 +272,7 @@ pub fn trace_lineage(
     })
 }
 
-fn traverse(
-    start: &TaintId,
-    adjacency: &HashMap<TaintId, Vec<TaintId>>,
-) -> HashSet<TaintId> {
+fn traverse(start: &TaintId, adjacency: &HashMap<TaintId, Vec<TaintId>>) -> HashSet<TaintId> {
     let mut visited = HashSet::new();
     let mut queue = VecDeque::from([start.clone()]);
     while let Some(current) = queue.pop_front() {
@@ -304,7 +297,13 @@ fn sort_records(records: &mut [TaintRecord]) {
 mod tests {
     use super::*;
 
-    fn report(source: &str, fingerprint: &str, line: usize, column: usize, start: usize) -> DetectionReport {
+    fn report(
+        source: &str,
+        fingerprint: &str,
+        line: usize,
+        column: usize,
+        start: usize,
+    ) -> DetectionReport {
         DetectionReport {
             catalogue_version: "1",
             source: source.to_owned(),
@@ -368,8 +367,14 @@ mod tests {
         assert_ne!(first[0].taint_id, second[0].taint_id);
         assert_eq!(registry.edges().len(), 1);
         assert_eq!(registry.edges()[0].transformation, Transformation::Copy);
-        assert_eq!(registry.get(&second[0].taint_id).unwrap().source, "tests/fixture.env#L2:C8");
-        assert_eq!(registry.get(&second[0].taint_id).unwrap().classification, Classification::Secret);
+        assert_eq!(
+            registry.get(&second[0].taint_id).unwrap().source,
+            "tests/fixture.env#L2:C8"
+        );
+        assert_eq!(
+            registry.get(&second[0].taint_id).unwrap().classification,
+            Classification::Secret
+        );
 
         let trace = trace_lineage(&registry.snapshot(), &first[0].taint_id).unwrap();
         assert_eq!(trace.descendants.len(), 1);
@@ -381,8 +386,10 @@ mod tests {
     fn repeated_scan_of_same_location_is_idempotent() {
         let mut registry = TaintRegistry::default();
         let input = report("src/config.rs", "fingerprint-a", 4, 12, 90);
-        let first = ingest_detection_report(&mut registry, &input, Trust::Trusted, "agent-a", 100).unwrap();
-        let second = ingest_detection_report(&mut registry, &input, Trust::Trusted, "agent-a", 200).unwrap();
+        let first =
+            ingest_detection_report(&mut registry, &input, Trust::Trusted, "agent-a", 100).unwrap();
+        let second =
+            ingest_detection_report(&mut registry, &input, Trust::Trusted, "agent-a", 200).unwrap();
 
         assert!(first[0].newly_recorded);
         assert!(!second[0].newly_recorded);
@@ -393,8 +400,22 @@ mod tests {
     #[test]
     fn trace_from_occurrence_includes_its_source_ancestor() {
         let mut registry = TaintRegistry::default();
-        ingest_detection_report(&mut registry, &report("a.env", "fingerprint-a", 1, 1, 0), Trust::Trusted, "agent-a", 100).unwrap();
-        let occurrence = ingest_detection_report(&mut registry, &report("b.env", "fingerprint-a", 1, 1, 0), Trust::Trusted, "agent-a", 200).unwrap();
+        ingest_detection_report(
+            &mut registry,
+            &report("a.env", "fingerprint-a", 1, 1, 0),
+            Trust::Trusted,
+            "agent-a",
+            100,
+        )
+        .unwrap();
+        let occurrence = ingest_detection_report(
+            &mut registry,
+            &report("b.env", "fingerprint-a", 1, 1, 0),
+            Trust::Trusted,
+            "agent-a",
+            200,
+        )
+        .unwrap();
 
         let trace = trace_lineage(&registry.snapshot(), &occurrence[0].taint_id).unwrap();
         assert_eq!(trace.ancestors.len(), 1);
