@@ -248,6 +248,15 @@ pub struct PropagationResult {
     pub provenance: ProvenanceStatus,
 }
 
+/// Additional metadata for a newly observed child location.
+#[derive(Debug, Clone, Copy)]
+pub struct ObservationMetadata<'a> {
+    pub agent_id: &'a str,
+    pub timestamp_unix_ms: u64,
+    pub source: &'a str,
+    pub labels: &'a [String],
+}
+
 /// Errors returned by the in-memory taint registry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TaintError {
@@ -581,12 +590,9 @@ impl TaintRegistry {
         child_id: TaintId,
         parents: &[TaintId],
         transformation: Transformation,
-        agent_id: &str,
-        timestamp_unix_ms: u64,
-        observed_source: &str,
-        additional_labels: &[String],
+        observation: ObservationMetadata<'_>,
     ) -> Result<PropagationResult, TaintError> {
-        if observed_source.trim().is_empty() {
+        if observation.source.trim().is_empty() {
             return Err(TaintError::EmptySource);
         }
 
@@ -594,16 +600,16 @@ impl TaintRegistry {
             child_id,
             parents,
             transformation,
-            agent_id,
-            timestamp_unix_ms,
+            observation.agent_id,
+            observation.timestamp_unix_ms,
         )?;
 
         let record = self
             .records
             .get_mut(&result.record.id)
             .expect("propagate inserted the child record");
-        record.source = observed_source.to_owned();
-        for label in additional_labels {
+        record.source = observation.source.to_owned();
+        for label in observation.labels {
             if !label.trim().is_empty() && !record.labels.contains(label) {
                 record.labels.push(label.clone());
             }
