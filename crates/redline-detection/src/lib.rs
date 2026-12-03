@@ -72,31 +72,73 @@ fn rules() -> &'static [Rule] {
     static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
     RULES.get_or_init(|| {
         [
-            ("aws-access-key-id", SecretKind::AwsAccessKeyId, Confidence::High,
-             r"\bAKIA[0-9A-Z]{16}\b", None),
-            ("github-token", SecretKind::GitHubToken, Confidence::High,
-             r"\b(?:github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{20,})\b", None),
-            ("slack-token", SecretKind::SlackToken, Confidence::High,
-             r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b", None),
-            ("stripe-secret-key", SecretKind::StripeSecretKey, Confidence::High,
-             r"\bsk_(?:live|test)_[A-Za-z0-9]{16,}\b", None),
-            ("google-api-key", SecretKind::GoogleApiKey, Confidence::High,
-             r"\bAIza[0-9A-Za-z_-]{30,}\b", None),
-            ("json-web-token", SecretKind::JsonWebToken, Confidence::Medium,
-             r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b", None),
-            ("private-key-marker", SecretKind::PrivateKeyMarker, Confidence::High,
-             r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----", None),
-            ("credential-assignment", SecretKind::CredentialAssignment, Confidence::Medium,
-             r#"(?i)(?:api[_-]?key|access[_-]?token|client[_-]?secret|password)\s*[:=]\s*["']?([A-Za-z0-9_./+=-]{12,})"#, Some(1)),
+            (
+                "aws-access-key-id",
+                SecretKind::AwsAccessKeyId,
+                Confidence::High,
+                r"\bAKIA[0-9A-Z]{16}\b",
+                None,
+            ),
+            (
+                "github-token",
+                SecretKind::GitHubToken,
+                Confidence::High,
+                r"\b(?:github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{20,})\b",
+                None,
+            ),
+            (
+                "slack-token",
+                SecretKind::SlackToken,
+                Confidence::High,
+                r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b",
+                None,
+            ),
+            (
+                "stripe-secret-key",
+                SecretKind::StripeSecretKey,
+                Confidence::High,
+                r"\bsk_(?:live|test)_[A-Za-z0-9]{16,}\b",
+                None,
+            ),
+            (
+                "google-api-key",
+                SecretKind::GoogleApiKey,
+                Confidence::High,
+                r"\bAIza[0-9A-Za-z_-]{30,}\b",
+                None,
+            ),
+            (
+                "json-web-token",
+                SecretKind::JsonWebToken,
+                Confidence::Medium,
+                r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b",
+                None,
+            ),
+            (
+                "private-key-marker",
+                SecretKind::PrivateKeyMarker,
+                Confidence::High,
+                r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----",
+                None,
+            ),
+            (
+                "credential-assignment",
+                SecretKind::CredentialAssignment,
+                Confidence::Medium,
+                r#"(?i)(?:api[_-]?key|access[_-]?token|client[_-]?secret|password)\s*[:=]\s*["']?([A-Za-z0-9_./+=-]{12,})"#,
+                Some(1),
+            ),
         ]
         .into_iter()
-        .map(|(id, kind, confidence, pattern, capture_group)| Rule {
-            id,
-            kind,
-            confidence,
-            pattern: Regex::new(pattern).expect("built-in detector regex must compile"),
-            capture_group,
-        })
+        .map(
+            |(id, kind, confidence, pattern, capture_group)| Rule {
+                id,
+                kind,
+                confidence,
+                pattern: Regex::new(pattern).expect("built-in detector regex must compile"),
+                capture_group,
+            },
+        )
         .collect()
     })
 }
@@ -149,8 +191,11 @@ pub fn scan_text(
     }
 
     findings.sort_by(|left, right| {
-        (left.byte_start, left.byte_end, left.rule_id)
-            .cmp(&(right.byte_start, right.byte_end, right.rule_id))
+        (left.byte_start, left.byte_end, left.rule_id).cmp(&(
+            right.byte_start,
+            right.byte_end,
+            right.rule_id,
+        ))
     });
 
     DetectionReport {
@@ -204,9 +249,10 @@ mod tests {
         let report = scan_text("fixture.env", input, &TEST_KEY);
 
         assert_eq!(report.findings.len(), 3);
-        assert!(report.findings.windows(2).all(|pair| {
-            pair[0].byte_start <= pair[1].byte_start
-        }));
+        assert!(report
+            .findings
+            .windows(2)
+            .all(|pair| pair[0].byte_start <= pair[1].byte_start));
     }
 
     #[test]
@@ -215,7 +261,9 @@ mod tests {
         let input = format!("password=\"{value}\"");
         let report = scan_text("settings.toml", &input, &TEST_KEY);
 
-        let finding = report.findings.iter()
+        let finding = report
+            .findings
+            .iter()
             .find(|finding| finding.rule_id == "credential-assignment")
             .expect("credential assignment should be detected");
         assert_eq!(&input[finding.byte_start..finding.byte_end], value);
@@ -225,7 +273,9 @@ mod tests {
     fn reports_correct_line_and_byte_column() {
         let input = "first line\n  token=AKIAABCDEFGHIJKLMNOP";
         let report = scan_text("fixture.txt", input, &TEST_KEY);
-        let finding = report.findings.iter()
+        let finding = report
+            .findings
+            .iter()
             .find(|finding| finding.rule_id == "aws-access-key-id")
             .unwrap();
 
@@ -241,13 +291,23 @@ mod tests {
         let other_key = [9; 32];
         let third = scan_text("a", input, &other_key);
 
-        assert_eq!(first.findings[0].fingerprint, second.findings[0].fingerprint);
-        assert_ne!(first.findings[0].fingerprint, third.findings[0].fingerprint);
+        assert_eq!(
+            first.findings[0].fingerprint,
+            second.findings[0].fingerprint
+        );
+        assert_ne!(
+            first.findings[0].fingerprint,
+            third.findings[0].fingerprint
+        );
     }
 
     #[test]
     fn does_not_report_plain_text_without_matching_patterns() {
-        let report = scan_text("README.md", "This project protects application data.", &TEST_KEY);
+        let report = scan_text(
+            "README.md",
+            "This project protects application data.",
+            &TEST_KEY,
+        );
         assert!(report.findings.is_empty());
     }
 
@@ -255,11 +315,16 @@ mod tests {
     fn detects_private_key_markers_without_capturing_key_material() {
         let input = "-----BEGIN PRIVATE KEY-----\nexample-material";
         let report = scan_text("key.pem", input, &TEST_KEY);
-        let finding = report.findings.iter()
+        let finding = report
+            .findings
+            .iter()
             .find(|finding| finding.kind == SecretKind::PrivateKeyMarker)
             .unwrap();
 
-        assert_eq!(&input[finding.byte_start..finding.byte_end], "-----BEGIN PRIVATE KEY-----");
+        assert_eq!(
+            &input[finding.byte_start..finding.byte_end],
+            "-----BEGIN PRIVATE KEY-----"
+        );
         assert!(!format!("{finding:?}").contains("example-material"));
     }
 }
