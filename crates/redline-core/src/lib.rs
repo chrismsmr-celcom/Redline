@@ -571,6 +571,47 @@ impl TaintRegistry {
         })
     }
 
+    /// Propagate taint while recording the newly observed location.
+    ///
+    /// This is useful when an integration observes the same sensitive value at a
+    /// new file, resource, or component. The parent-child edge records lineage;
+    /// `observed_source` records the new location without storing its contents.
+    pub fn propagate_with_observation(
+        &mut self,
+        child_id: TaintId,
+        parents: &[TaintId],
+        transformation: Transformation,
+        agent_id: &str,
+        timestamp_unix_ms: u64,
+        observed_source: &str,
+        additional_labels: &[String],
+    ) -> Result<PropagationResult, TaintError> {
+        if observed_source.trim().is_empty() {
+            return Err(TaintError::EmptySource);
+        }
+
+        let mut result = self.propagate(
+            child_id,
+            parents,
+            transformation,
+            agent_id,
+            timestamp_unix_ms,
+        )?;
+
+        let record = self
+            .records
+            .get_mut(&result.record.id)
+            .expect("propagate inserted the child record");
+        record.source = observed_source.to_owned();
+        for label in additional_labels {
+            if !label.trim().is_empty() && !record.labels.contains(label) {
+                record.labels.push(label.clone());
+            }
+        }
+        result.record = record.clone();
+        Ok(result)
+    }
+
     /// Export a deterministic metadata-only snapshot for a storage adapter.
     pub fn snapshot(&self) -> TaintSnapshot {
         let mut records: Vec<_> = self.records.values().cloned().collect();
