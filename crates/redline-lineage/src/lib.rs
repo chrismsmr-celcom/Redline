@@ -4,7 +4,7 @@
 //! It never receives or stores matched secret values.
 
 use redline_core::{
-    Classification, ProvenanceEdge, ProvenanceStatus, TaintError, TaintId, TaintRecord,
+    Classification, ObservationMetadata, ProvenanceEdge, TaintError, TaintId, TaintRecord,
     TaintRegistry, TaintSnapshot, Transformation, Trust,
 };
 use redline_detection::{Confidence, DetectionFinding, DetectionReport, SecretKind};
@@ -137,14 +137,17 @@ fn ingest_finding(
         });
     }
 
+    let labels = finding_labels(finding, report);
     registry.propagate_with_observation(
         occurrence_id.clone(),
         &[root_id],
         Transformation::Copy,
-        agent_id,
-        timestamp_unix_ms,
-        &location,
-        &finding_labels(finding, report),
+        ObservationMetadata {
+            agent_id,
+            timestamp_unix_ms,
+            source: &location,
+            labels: &labels,
+        },
     )?;
 
     Ok(SecretObservation {
