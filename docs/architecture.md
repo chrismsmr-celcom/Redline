@@ -2,31 +2,36 @@
 
 ## Current implementation
 
-Redline currently starts as a Rust library workspace. The `redline-core` crate contains
-normalized event types, validation, a deterministic policy evaluator, an in-memory
-taint/provenance registry, and a versioned metadata-only snapshot/storage contract. The
-separate `redline-storage-sqlite` crate provides SQLite persistence. The
-`redline-detection` crate scans caller-provided UTF-8 text using a deterministic,
-versioned rule catalogue and returns metadata-only findings with keyed fingerprints.
+Redline is a Rust library workspace. The `redline-core` crate contains normalized event
+types, validation, a deterministic policy evaluator, an in-memory taint/provenance
+registry, and a versioned metadata-only snapshot/storage contract. The
+`redline-storage-sqlite` crate provides SQLite persistence. The `redline-detection`
+crate scans caller-provided UTF-8 text and returns metadata-only findings with keyed
+fingerprints. The `redline-lineage` crate connects those findings to the core taint graph
+and exposes ancestor/descendant queries.
+
 Core remains free of database, serialization, network, telemetry, framework, and LLM
-dependencies.
+dependencies. The core is the single policy decision implementation. Future bindings
+and the optional local service must call this same engine rather than reimplementing
+policy logic.
 
-The core is the single policy decision implementation. Future bindings and the optional
-local service must call this same engine rather than reimplementing policy logic.
+## Component boundaries
 
-## Intended component boundaries
-
-- **Core:** versioned event validation, classification/trust types, policy evaluation, decisions.
+- **Core:** versioned event validation, classification/trust types, policy evaluation,
+  taint propagation, observed-location metadata, and decisions.
 - **Detection:** deterministic secret rules, evidence locations, confidence, and keyed
   fingerprints. It processes caller-provided text in memory and does not return matched
   values or source excerpts.
+- **Lineage:** maps keyed detection fingerprints to stable taint identities, records
+  additional observed locations as child occurrences, and queries validated provenance
+  snapshots. It does not scan files or observe agent activity itself.
 - **Event contract:** schema version, UTC event timestamp, agent/session/integration identity,
   operation, resource, destination, and provenance metadata.
-- **Taint and provenance:** deterministic in-memory registry, stable caller-supplied taint IDs,
-  source records, and parent-to-child transformation edges. Multi-parent propagation takes
-  the maximum confidentiality and least-trusted trust value independently. Unknown
-  transformations retain taint and mark lineage UNKNOWN; derivations retain taint and mark
-  lineage PARTIAL.
+- **Taint and provenance:** deterministic in-memory registry, stable taint IDs, source
+  records, and parent-to-child transformation edges. Multi-parent propagation takes
+  the maximum confidentiality and least-trusted trust value independently. An
+  integration can record the location of each observed occurrence without storing
+  its contents.
 - **Storage contract:** versioned metadata-only snapshots, structural graph validation,
   optimistic revision checks, and an atomic commit requirement.
 - **SQLite adapter:** isolated crate using WAL, FULL synchronous commits, a dedicated
@@ -39,8 +44,6 @@ local service must call this same engine rather than reimplementing policy logic
 - **Bindings:** native Rust API, stable C ABI, then language bindings.
 - **Local service:** optional loopback service for integrations that cannot load a library.
 
-These are architectural boundaries, not claims that those components already exist.
-
 ## Runtime constraints
 
 1. No mandatory cloud endpoint, account, external LLM, or network connection.
@@ -50,13 +53,17 @@ These are architectural boundaries, not claims that those components already exi
 5. Storage and telemetry failures must not silently convert a block into an allow.
 6. An integration must declare its observation and enforcement capabilities.
 7. Secret fingerprints use a caller-managed key; key management is outside the detector.
+8. Lineage edges must only represent observations or transformations an integration can
+   substantiate. A matching keyed fingerprint correlates values; it does not prove that
+   a runtime copy operation was intercepted.
 
 ## Decision flow
 
 1. An integration creates a normalized event before a supported operation.
-2. The core validates the event.
-3. Detection and provenance metadata are attached by components that can observe them.
-4. Policy evaluation returns ALLOW, BLOCK, or REVIEW with a stable reason code.
+2. Detection scans caller-provided text in memory.
+3. The lineage adapter converts metadata-only findings into taint records and observed
+   occurrence edges.
+4. The core validates events and evaluates policy.
 5. The integration enforces the decision only if it owns a real enforcement point.
 6. Audit persistence and telemetry run outside the critical decision path.
 
