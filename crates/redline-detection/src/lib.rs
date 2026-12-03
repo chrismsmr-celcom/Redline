@@ -295,10 +295,7 @@ mod tests {
             first.findings[0].fingerprint,
             second.findings[0].fingerprint
         );
-        assert_ne!(
-            first.findings[0].fingerprint,
-            third.findings[0].fingerprint
-        );
+        assert_ne!(first.findings[0].fingerprint, third.findings[0].fingerprint);
     }
 
     #[test]
