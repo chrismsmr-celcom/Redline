@@ -85,10 +85,7 @@ fn ingest_finding(
         return Err(LineageError::EmptyFingerprint);
     }
 
-    let location = format!(
-        "{}#L{}:C{}",
-        report.source, finding.line, finding.column
-    );
+    let location = format!("{}#L{}:C{}", report.source, finding.line, finding.column);
     let root_id = TaintId(format!("secret:{}", finding.fingerprint));
     let root_exists = registry.get(&root_id).is_some();
 
