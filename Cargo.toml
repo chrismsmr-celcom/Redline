@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/redline-core",
     "crates/redline-detection",
+    "crates/redline-lineage",
     "crates/redline-storage-sqlite",
     "crates/redline-storage-test-suite",
 ]
