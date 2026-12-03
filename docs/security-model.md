@@ -34,15 +34,34 @@ fingerprinting.
 Detection coverage is deliberately limited and cannot guarantee discovery of every
 secret. Encoded, split, transformed, or dynamically assembled values may not match.
 
+## Secret lineage
+
+The `redline-lineage` crate links findings to the core taint registry. A keyed
+fingerprint identifies a detected value within the scope of the caller-managed key.
+The first observation creates a `SECRET` source record; a later match at another
+location creates a child occurrence connected by a `COPY` edge. Repeated scans of
+the same source and byte range are idempotent.
+
+The integration must explicitly supply source trust. Sensitivity and trust are
+independent: a detected credential is classified `SECRET`, but the detector cannot
+decide whether its source is trusted.
+
+A fingerprint match is a correlation signal, not proof that an actual runtime copy
+operation was intercepted. The lineage graph only represents observations delivered
+to Redline. It cannot infer unobserved transfers, transformations, or agent actions.
+
 ## Destination trust and egress
 
-Source trust and destination trust are separate facts. A source marked UNTRUSTED does not automatically mean every destination is untrusted, and a TRUSTED source does not make an external destination safe. Secret egress policy must evaluate the destination explicitly. If destination trust is missing, secret network egress is treated conservatively as untrusted.
+Source trust and destination trust are separate facts. A source marked UNTRUSTED does
+not automatically mean every destination is untrusted, and a TRUSTED source does not
+make an external destination safe. Secret egress policy must evaluate the destination
+explicitly. If destination trust is missing, secret network egress is treated
+conservatively as untrusted.
 
 ## Taint and provenance
 
-A taint record is expected to identify the data lineage without requiring the raw
-payload to be stored. Provenance edges should record parent and child identifiers,
-transformation, agent, and timestamp.
+Taint records identify sensitive data lineage without storing raw payloads. Provenance
+edges record parent and child identifiers, transformation, agent, and timestamp.
 
 Initial transformation vocabulary:
 
@@ -52,18 +71,14 @@ Initial transformation vocabulary:
 - Serialize, Deserialize
 - Derive
 - Transfer
+- Unknown
 
-Lineage states are PRESERVED, PARTIAL, UNKNOWN, and LOST. The current in-memory
-registry propagates the most sensitive parent classification and the least trustworthy
-parent trust independently. COPY, READ, WRITE, CONCATENATE, ENCODE, DECODE,
-SERIALIZE, DESERIALIZE, and TRANSFER retain PRESERVED lineage; DERIVE retains taint
-but marks lineage PARTIAL; UNKNOWN retains taint and marks lineage UNKNOWN. The
-registry stores identifiers and metadata only, never payloads. PRESERVED may proceed
-to normal policy evaluation. PARTIAL, UNKNOWN, and LOST lineage require REVIEW in the
-initial policy engine; an integration must pause or reject the operation until an
-authorized approval is received. An unsupported or unobservable transformation must
-not erase taint. Redline must report uncertainty rather than claim semantic tracking
-it cannot prove.
+Lineage states are PRESERVED, PARTIAL, UNKNOWN, and LOST. COPY, READ, WRITE,
+CONCATENATE, ENCODE, DECODE, SERIALIZE, DESERIALIZE, and TRANSFER retain PRESERVED
+lineage; DERIVE retains taint but marks lineage PARTIAL; UNKNOWN retains taint and
+marks lineage UNKNOWN. The registry stores identifiers and metadata only, never
+payloads. PARTIAL, UNKNOWN, and LOST lineage require REVIEW in the initial policy
+engine; unsupported or unobservable transformations must not erase taint.
 
 ## Enforcement semantics
 
