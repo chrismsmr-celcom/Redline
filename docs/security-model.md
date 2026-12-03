@@ -18,6 +18,22 @@ Trust labels describe source trustworthiness:
 These dimensions must not be collapsed. For example, data may be
 `CONFIDENTIAL + UNTRUSTED`.
 
+## Detection and fingerprints
+
+The initial detection crate scans caller-provided text in memory and reports only
+metadata: rule identifier, category, confidence, source identifier, byte range, line,
+column, and keyed fingerprint. It does not return matched secret values or source
+excerpts and does not persist input.
+
+Fingerprints are keyed BLAKE3 values. The caller supplies and manages the 32-byte key.
+The key must remain outside the repository and should be scoped per environment or
+tenant. Fingerprints are correlation identifiers, not encryption. A finding does not
+prove that a credential is valid; rotate exposed credentials rather than relying on
+fingerprinting.
+
+Detection coverage is deliberately limited and cannot guarantee discovery of every
+secret. Encoded, split, transformed, or dynamically assembled values may not match.
+
 ## Destination trust and egress
 
 Source trust and destination trust are separate facts. A source marked UNTRUSTED does not automatically mean every destination is untrusted, and a TRUSTED source does not make an external destination safe. Secret egress policy must evaluate the destination explicitly. If destination trust is missing, secret network egress is treated conservatively as untrusted.
