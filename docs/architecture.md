@@ -4,9 +4,12 @@
 
 Redline currently starts as a Rust library workspace. The `redline-core` crate contains
 normalized event types, validation, a deterministic policy evaluator, an in-memory
-taint/provenance registry, and a versioned metadata-only snapshot/storage contract. The separate
-redline-storage-sqlite crate provides SQLite persistence; core remains free of database,
-serialization, network, telemetry, framework, and LLM dependencies.
+taint/provenance registry, and a versioned metadata-only snapshot/storage contract. The
+separate `redline-storage-sqlite` crate provides SQLite persistence. The
+`redline-detection` crate scans caller-provided UTF-8 text using a deterministic,
+versioned rule catalogue and returns metadata-only findings with keyed fingerprints.
+Core remains free of database, serialization, network, telemetry, framework, and LLM
+dependencies.
 
 The core is the single policy decision implementation. Future bindings and the optional
 local service must call this same engine rather than reimplementing policy logic.
@@ -14,10 +17,11 @@ local service must call this same engine rather than reimplementing policy logic
 ## Intended component boundaries
 
 - **Core:** versioned event validation, classification/trust types, policy evaluation, decisions.
+- **Detection:** deterministic secret rules, evidence locations, confidence, and keyed
+  fingerprints. It processes caller-provided text in memory and does not return matched
+  values or source excerpts.
 - **Event contract:** schema version, UTC event timestamp, agent/session/integration identity,
   operation, resource, destination, and provenance metadata.
-- **Detection:** secret and sensitive-data detectors. Detector output must carry evidence
-  and confidence metadata; it must not silently downgrade classification.
 - **Taint and provenance:** deterministic in-memory registry, stable caller-supplied taint IDs,
   source records, and parent-to-child transformation edges. Multi-parent propagation takes
   the maximum confidentiality and least-trusted trust value independently. Unknown
@@ -45,6 +49,7 @@ These are architectural boundaries, not claims that those components already exi
 4. The local service binds to loopback by default and requires authentication.
 5. Storage and telemetry failures must not silently convert a block into an allow.
 6. An integration must declare its observation and enforcement capabilities.
+7. Secret fingerprints use a caller-managed key; key management is outside the detector.
 
 ## Decision flow
 
