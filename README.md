@@ -117,6 +117,8 @@ hook installation, bindings, dashboard, and agent integrations remain under deve
   `check-staged` CLI can act as a manually configured local pre-commit gate.
 - `redline-events`: normalizes detection, lineage, Git watcher, and policy decisions into
   versioned metadata-only events; includes an in-memory ledger with validation and ID deduplication.
+- `redline-events-sqlite`: persists normalized events with ID deduplication, indexed filters,
+  pagination, explicit retention, and integrity checks.
 - Tests for detection, idempotent ingestion, cross-location correlation, and graph queries.
 - GitHub Actions checks for formatting, linting, tests, and Rust documentation.
 
@@ -133,6 +135,7 @@ hook installation, bindings, dashboard, and agent integrations remain under deve
 | Git snapshot analysis library | Initial implementation |
 | Polling Git working-tree watcher | Initial implementation |
 | Normalized security event contract and in-memory ledger | Initial implementation |
+| Persistent SQLite security event store | Initial implementation |
 | PostgreSQL adapter | Planned |
 | Python and Node.js bindings | Planned |
 | Stable C ABI | Planned |
@@ -176,6 +179,7 @@ applicable, and documentation in the same change.
 - [Secret lineage](docs/lineage.md)
 - [Git change monitoring](docs/git-monitoring.md)
 - [Security Event Engine](docs/security-events.md)
+- [Persistent Event Store](docs/event-store.md)
 - [API contracts](docs/api-contracts.md)
 - [Storage design](docs/storage.md)
 - [Telemetry](docs/telemetry.md)
