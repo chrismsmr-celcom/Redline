@@ -1,11 +1,12 @@
-use redline_git::{scan_staged_changes, watch_repository, ChangeStatus, WatchOptions};\nuse std::time::Duration;
+use redline_git::{scan_staged_changes, watch_repository, ChangeStatus, WatchOptions};
 use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::Duration;
 
 fn main() -> ExitCode {
     match run() {
-        Ok(has_new_secret) if has_new_secret => ExitCode::from(1),
+        Ok(should_block) if should_block => ExitCode::from(1),
         Ok(_) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("REDLINE ERROR: {message}");
@@ -16,17 +17,36 @@ fn main() -> ExitCode {
 
 fn run() -> Result<bool, String> {
     let mut args = env::args().skip(1);
-    match args.next().as_deref() {
-        Some("check-staged") => {}
-        _ => {
-            return Err("usage: redline-git check-staged [repository-path]".to_owned());
-        }
+    let command = args.next();
+    if !matches!(command.as_deref(), Some("check-staged") | Some("watch")) {
+        return Err(
+            "usage: redline-git check-staged [repository-path] | watch [repository-path] [interval-ms] [history.jsonl]"
+                .to_owned(),
+        );
     }
 
     let repository = args
         .next()
         .map(PathBuf::from)
-        .unwrap_or(env::current_dir().map_err(|e| e.to_string())?);
+        .unwrap_or(env::current_dir().map_err(|error| error.to_string())?);
+    let is_watch = command.as_deref() == Some("watch");
+    let interval_ms = if is_watch {
+        args.next()
+            .map(|value| {
+                value
+                    .parse::<u64>()
+                    .map_err(|_| "interval-ms must be an integer".to_owned())
+            })
+            .transpose()?
+            .unwrap_or(1_000)
+    } else {
+        1_000
+    };
+    let history_file = if is_watch {
+        args.next().map(PathBuf::from)
+    } else {
+        None
+    };
     if args.next().is_some() {
         return Err("too many arguments".to_owned());
     }
@@ -35,9 +55,30 @@ fn run() -> Result<bool, String> {
         .map_err(|_| "REDLINE_FINGERPRINT_KEY must contain 64 hexadecimal characters".to_owned())?;
     let fingerprint_key = parse_key(&key)?;
 
-    let report =
-        scan_staged_changes(repository, &fingerprint_key).map_err(|error| error.to_string())?;
+    if is_watch {
+        let options = WatchOptions {
+            interval: Duration::from_millis(interval_ms),
+            history_file,
+            actor: env::var("REDLINE_ACTOR_LABEL").ok(),
+        };
+        watch_repository(repository, &fingerprint_key, options, |event| {
+            println!(
+                "{:?}: {}:{}:{} [{}] fingerprint={} actor={}",
+                event.finding.status,
+                event.finding.path,
+                event.finding.line,
+                event.finding.column,
+                event.finding.rule_id,
+                event.finding.fingerprint,
+                event.actor.as_deref().unwrap_or("unknown")
+            );
+        })
+        .map_err(|error| error.to_string())?;
+        return Ok(false);
+    }
 
+    let report = scan_staged_changes(repository, &fingerprint_key)
+        .map_err(|error| error.to_string())?;
     println!(
         "REDLINE staged scan: {} file(s), {} finding(s)",
         report.scanned_files,
