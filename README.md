@@ -93,9 +93,9 @@ integrations. Each adapter will need documented observation and enforcement cove
 ```
 
 This is the intended architecture. Detection, initial provenance, detection-to-lineage,
-and caller-provided Git snapshot analysis and staged-index scanning are implemented as a library
-and CLI. Continuous Git watching, managed hook installation, bindings, dashboard, and agent
-integrations remain under development.
+caller-provided Git snapshot analysis, staged-index scanning, and a polling working-tree
+watcher are implemented as a library and CLI. Native filesystem notifications, managed
+hook installation, bindings, dashboard, and agent integrations remain under development.
 
 ## Current implementation
 
@@ -111,7 +111,8 @@ integrations remain under development.
 - Keyed BLAKE3 fingerprints; detection findings contain no matched values or excerpts.
 - `redline-lineage`: links detections to taint records, correlates repeated fingerprints,
   creates observed-occurrence edges, and queries ancestor/descendant lineage.
-- `redline-git`: compares caller-provided snapshots or reads staged Git index blobs; its
+- `redline-git`: compares caller-provided snapshots, reads staged Git index blobs, and
+  polls Git-reported working-tree changes with optional JSONL event history; its
   `check-staged` CLI can act as a manually configured local pre-commit gate.
 - Tests for detection, idempotent ingestion, cross-location correlation, and graph queries.
 - GitHub Actions checks for formatting, linting, tests, and Rust documentation.
@@ -145,9 +146,9 @@ cd Redline
 cargo test --workspace
 ```
 
-The detector, lineage, and Git snapshot analysis components are library APIs. They do not
-yet provide a command-line scanner, automatic repository traversal, Git hooks, or agent
-runtime hooks.
+The detector, lineage, and Git snapshot analysis components are library APIs. The
+`redline-git` binary also provides `check-staged` and `watch` commands. The watcher polls
+Git status; it does not install hooks or attribute changes to an agent automatically.
 
 ## Development
 
