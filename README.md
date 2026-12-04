@@ -110,6 +110,8 @@ dashboard, and agent integrations remain under development.
 - Keyed BLAKE3 fingerprints; detection findings contain no matched values or excerpts.
 - `redline-lineage`: links detections to taint records, correlates repeated fingerprints,
   creates observed-occurrence edges, and queries ancestor/descendant lineage.
+- `redline-git`: compares caller-provided before/after snapshots and classifies findings
+  as introduced, retained, relocated/copied, or removed; it does not invoke Git or block commits.
 - Tests for detection, idempotent ingestion, cross-location correlation, and graph queries.
 - GitHub Actions checks for formatting, linting, tests, and Rust documentation.
 
@@ -123,7 +125,8 @@ dashboard, and agent integrations remain under development.
 | Versioned snapshot and storage contract | Implemented |
 | Initial secret detection catalogue | Implemented; coverage is not exhaustive |
 | SQLite adapter | Implemented |
-| Git change monitoring | Planned |
+| Git snapshot analysis library | Initial implementation |
+| Automatic Git watcher and hooks | Planned |
 | PostgreSQL adapter | Planned |
 | Python and Node.js bindings | Planned |
 | Stable C ABI | Planned |
@@ -164,6 +167,7 @@ applicable, and documentation in the same change.
 - [Security model](docs/security-model.md)
 - [Secret detection](docs/detection.md)
 - [Secret lineage](docs/lineage.md)
+- [Git change monitoring](docs/git-monitoring.md)
 - [API contracts](docs/api-contracts.md)
 - [Storage design](docs/storage.md)
 - [Telemetry](docs/telemetry.md)
