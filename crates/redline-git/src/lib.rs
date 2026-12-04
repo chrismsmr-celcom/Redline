@@ -222,7 +222,7 @@ mod tests {
             &[change("config.env", Some(&old), Some(&old))],
             &other_key,
         );
-        assert_eq!(before.findings[0].fingerprint == after.findings[0].fingerprint, false);
+        assert_ne!(before.findings[0].fingerprint, after.findings[0].fingerprint);
     }
 
     #[test]
