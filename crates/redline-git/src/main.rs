@@ -60,16 +60,26 @@ fn run() -> Result<bool, String> {
     Ok(should_block)
 }
 
+fn hex_nibble(byte: u8) -> Result<u8, String> {
+    match byte {
+        b'0'..=b'9' => Ok(byte - b'0'),
+        b'a'..=b'f' => Ok(byte - b'a' + 10),
+        b'A'..=b'F' => Ok(byte - b'A' + 10),
+        _ => Err("REDLINE_FINGERPRINT_KEY contains invalid hexadecimal".to_owned()),
+    }
+}
+
 fn parse_key(value: &str) -> Result<[u8; 32], String> {
     if value.len() != 64 {
         return Err("REDLINE_FINGERPRINT_KEY must be exactly 64 hexadecimal characters".to_owned());
     }
 
+    let bytes = value.as_bytes();
     let mut key = [0_u8; 32];
     for (index, byte) in key.iter_mut().enumerate() {
-        let offset = index * 2;
-        *byte = u8::from_str_radix(&value[offset..offset + 2], 16)
-            .map_err(|_| "REDLINE_FINGERPRINT_KEY contains invalid hexadecimal".to_owned())?;
+        let high = hex_nibble(bytes[index * 2])?;
+        let low = hex_nibble(bytes[index * 2 + 1])?;
+        *byte = (high << 4) | low;
     }
     Ok(key)
 }
