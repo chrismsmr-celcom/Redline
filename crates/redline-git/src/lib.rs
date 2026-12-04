@@ -1,11 +1,13 @@
-//! Metadata-only analysis of caller-provided Git file snapshots.
+//! Git staged-change analysis for Redline.
 //!
-//! This crate does not invoke Git, traverse repositories, install hooks, or block commits.
-//! Callers provide before/after text for changed files; contents are scanned in memory and
-//! are not included in the returned report.
+//! The library can analyze caller-provided snapshots or read staged snapshots from a
+//! local Git repository. The companion CLI exposes an optional pre-commit check.
+//! No raw file contents or matched secret values are included in reports.
 
 use redline_detection::{scan_text, Confidence, SecretKind};
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::process::{Command, Output};
 
 /// Before/after text for one path reported by a Git integration.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,14 +20,10 @@ pub struct GitFileChange {
 /// How a finding in the compared snapshots changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChangeStatus {
-    /// Fingerprint did not occur in any supplied before-snapshot.
     Introduced,
-    /// Fingerprint existed at this same path before and remains here.
     Retained,
-    /// Fingerprint existed before, but is now observed at another path.
-    /// This can indicate a move or copy; content comparison alone cannot distinguish them.
+    /// Content comparison cannot distinguish a move from a copy.
     RelocatedOrCopied,
-    /// Fingerprint existed before and is absent from all supplied after-snapshots.
     Removed,
 }
 
@@ -49,14 +47,39 @@ pub struct GitScanReport {
     pub findings: Vec<GitSecretFinding>,
 }
 
+/// Errors returned while obtaining staged content from Git.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GitScanError {
+    GitUnavailable,
+    NotARepository,
+    GitCommandFailed(String),
+    InvalidUtf8Path,
+    InvalidUtf8Content(String),
+    UnmergedPath(String),
+}
+
+impl std::fmt::Display for GitScanError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::GitUnavailable => write!(formatter, "Git could not be started"),
+            Self::NotARepository => write!(formatter, "the supplied path is not a Git repository"),
+            Self::GitCommandFailed(message) => write!(formatter, "Git command failed: {message}"),
+            Self::InvalidUtf8Path => write!(formatter, "a changed path is not valid UTF-8"),
+            Self::InvalidUtf8Content(path) => {
+                write!(formatter, "staged file is not UTF-8 text: {path}")
+            }
+            Self::UnmergedPath(path) => write!(formatter, "path has unresolved merge stages: {path}"),
+        }
+    }
+}
+
+impl std::error::Error for GitScanError {}
+
 /// Analyze before/after contents for a set of changed paths.
 ///
-/// Fingerprints correlate only when the caller uses the same protected 32-byte key as
-/// previous scans. The result contains no file contents or matched secret values.
-/// Provide all relevant changed paths together to identify cross-file moves/copies.
-///
-/// This is an analysis library, not a Git watcher or pre-commit hook. It makes no claim
-/// that a commit was blocked or that an AI agent performed a particular operation.
+/// Fingerprints correlate only when the caller uses the same protected 32-byte key.
+/// The result contains no file contents or matched secret values. Provide all relevant
+/// changed paths together to identify cross-file moves/copies.
 pub fn analyze_changes(changes: &[GitFileChange], fingerprint_key: &[u8; 32]) -> GitScanReport {
     let mut before_by_fingerprint: HashMap<String, HashSet<String>> = HashMap::new();
     let mut after_by_fingerprint: HashMap<String, HashSet<String>> = HashMap::new();
@@ -124,6 +147,95 @@ pub fn analyze_changes(changes: &[GitFileChange], fingerprint_key: &[u8; 32]) ->
     GitScanReport {
         scanned_files: changes.len(),
         findings,
+    }
+}
+
+/// Read the staged (index) version and the current HEAD version of every changed path.
+///
+/// Uses Git subprocesses with argument arrays (never a shell). Renames are expanded into
+/// delete/add path pairs so that fingerprint correlation can identify a relocation.
+/// Only UTF-8 text files are supported by the current detector; non-UTF-8 content causes
+/// an explicit error rather than being silently skipped.
+///
+/// The working-tree copy is intentionally ignored: this checks exactly what is staged
+/// for the next commit. The caller must supply and protect the fingerprint key.
+pub fn scan_staged_changes(
+    repository: impl AsRef<Path>,
+    fingerprint_key: &[u8; 32],
+) -> Result<GitScanReport, GitScanError> {
+    let repository = repository.as_ref();
+    let root = git_output(repository, ["rev-parse", "--show-toplevel"])?;
+    if !root.status.success() {
+        return Err(GitScanError::NotARepository);
+    }
+
+    let paths_output = git_output(
+        repository,
+        ["diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=ACMRDT"],
+    )?;
+    ensure_success(paths_output, "could not list staged paths")?;
+
+    let mut changes = Vec::new();
+    for raw_path in paths_output.stdout.split(|byte| *byte == 0).filter(|part| !part.is_empty()) {
+        let path = std::str::from_utf8(raw_path)
+            .map_err(|_| GitScanError::InvalidUtf8Path)?
+            .to_owned();
+
+        let unmerged = git_output(repository, ["ls-files", "--unmerged", "--", &path])?;
+        ensure_success(unmerged, "could not inspect merge state")?;
+        if !unmerged.stdout.is_empty() {
+            return Err(GitScanError::UnmergedPath(path));
+        }
+
+        let before_spec = format!("HEAD:{path}");
+        let before = if object_exists(repository, &before_spec)? {
+            Some(read_git_text(repository, &before_spec, &path)?)
+        } else {
+            None
+        };
+
+        let index_spec = format!(":{path}");
+        let after = if object_exists(repository, &index_spec)? {
+            Some(read_git_text(repository, &index_spec, &path)?)
+        } else {
+            None
+        };
+
+        changes.push(GitFileChange { path, before, after });
+    }
+
+    Ok(analyze_changes(&changes, fingerprint_key))
+}
+
+fn object_exists(repository: &Path, object: &str) -> Result<bool, GitScanError> {
+    let output = git_output(repository, ["cat-file", "-e", object])?;
+    Ok(output.status.success())
+}
+
+fn read_git_text(repository: &Path, object: &str, path: &str) -> Result<String, GitScanError> {
+    let output = git_output(repository, ["show", object])?;
+    ensure_success(output.clone(), "could not read a Git blob")?;
+    String::from_utf8(output.stdout).map_err(|_| GitScanError::InvalidUtf8Content(path.to_owned()))
+}
+
+fn git_output<const N: usize>(
+    repository: &Path,
+    arguments: [&str; N],
+) -> Result<Output, GitScanError> {
+    Command::new("git")
+        .arg("-C")
+        .arg(repository)
+        .args(arguments)
+        .output()
+        .map_err(|_| GitScanError::GitUnavailable)
+}
+
+fn ensure_success(output: Output, context: &str) -> Result<(), GitScanError> {
+    if output.status.success() {
+        Ok(())
+    } else {
+        let details = String::from_utf8_lossy(&output.stderr);
+        Err(GitScanError::GitCommandFailed(format!("{context}: {}", details.trim())))
     }
 }
 
