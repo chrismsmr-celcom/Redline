@@ -372,10 +372,8 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let repository = std::env::temp_dir().join(format!(
-            "redline-git-test-{}-{nonce}",
-            std::process::id()
-        ));
+        let repository =
+            std::env::temp_dir().join(format!("redline-git-test-{}-{nonce}", std::process::id()));
         fs::create_dir_all(&repository).unwrap();
 
         let run_git = |arguments: &[&str]| {
