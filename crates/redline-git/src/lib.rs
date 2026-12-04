@@ -361,4 +361,58 @@ mod tests {
         assert_eq!(report.scanned_files, 0);
         assert!(report.findings.is_empty());
     }
+
+    #[test]
+    fn scans_the_staged_index_in_a_real_git_repository() {
+        use std::fs;
+        use std::process::Command;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let repository = std::env::temp_dir().join(format!(
+            "redline-git-test-{}-{nonce}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&repository).unwrap();
+
+        let run_git = |arguments: &[&str]| {
+            let output = Command::new("git")
+                .arg("-C")
+                .arg(&repository)
+                .args(arguments)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "git command failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        };
+
+        run_git(&["init", "--quiet"]);
+        run_git(&["config", "user.name", "Redline Test"]);
+        run_git(&["config", "user.email", "redline-test@example.invalid"]);
+        fs::write(repository.join("settings.env"), "APP_MODE=local\\n").unwrap();
+        run_git(&["add", "settings.env"]);
+        run_git(&["commit", "--quiet", "-m", "baseline"]);
+
+        let token = format!("TOKEN={TOKEN}\\n");
+        fs::write(repository.join("settings.env"), &token).unwrap();
+        run_git(&["add", "settings.env"]);
+
+        // The scanner must read the index, not a later unstaged working-tree edit.
+        fs::write(repository.join("settings.env"), "APP_MODE=unstaged\\n").unwrap();
+
+        let report = scan_staged_changes(&repository, &KEY).unwrap();
+        assert_eq!(report.scanned_files, 1);
+        assert_eq!(report.findings.len(), 1);
+        assert_eq!(report.findings[0].status, ChangeStatus::Introduced);
+        assert_eq!(report.findings[0].path, "settings.env");
+        assert!(!format!("{report:?}").contains(TOKEN));
+
+        fs::remove_dir_all(repository).unwrap();
+    }
 }
