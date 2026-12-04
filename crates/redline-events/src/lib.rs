@@ -604,7 +604,10 @@ mod tests {
         let event = event_from_git_watch(&watch_event, &context("git-event")).unwrap();
         assert_eq!(event.kind, EventKind::GitSecretChanged);
         assert_eq!(event.source, EventSource::GitWatcher);
-        assert_eq!(event.timestamp_unix_ms, watch_event.observed_at_unix_ms as u64);
+        assert_eq!(
+            event.timestamp_unix_ms,
+            watch_event.observed_at_unix_ms as u64
+        );
     }
 
     #[test]
