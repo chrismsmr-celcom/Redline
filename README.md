@@ -24,8 +24,8 @@ external LLM, or remote policy service.
 > **Project status:** early development. The repository includes the initial Rust core,
 > deterministic policy evaluator, in-memory taint/provenance registry, metadata-only
 > storage contract, SQLite persistence adapter, secret detection crate, detection-to-lineage
-> bridge, and initial Git snapshot analysis library. Automatic Git monitoring, agent
-> integrations, dashboard, and PostgreSQL storage are not yet implemented.
+> bridge, and Git snapshot analysis library, staged Git adapter, and pre-commit check CLI. Continuous
+> repository monitoring, agent integrations, dashboard, and PostgreSQL storage are not yet implemented.
 
 ## Why Redline
 
@@ -93,8 +93,9 @@ integrations. Each adapter will need documented observation and enforcement cove
 ```
 
 This is the intended architecture. Detection, initial provenance, detection-to-lineage,
-and caller-provided Git snapshot analysis are implemented as libraries. Automatic Git
-watching/hooks, bindings, dashboard, and agent integrations remain under development.
+and caller-provided Git snapshot analysis and staged-index scanning are implemented as a library
+and CLI. Continuous Git watching, managed hook installation, bindings, dashboard, and agent
+integrations remain under development.
 
 ## Current implementation
 
@@ -110,8 +111,8 @@ watching/hooks, bindings, dashboard, and agent integrations remain under develop
 - Keyed BLAKE3 fingerprints; detection findings contain no matched values or excerpts.
 - `redline-lineage`: links detections to taint records, correlates repeated fingerprints,
   creates observed-occurrence edges, and queries ancestor/descendant lineage.
-- `redline-git`: compares caller-provided before/after snapshots and classifies findings
-  as introduced, retained, relocated/copied, or removed; it does not invoke Git or block commits.
+- `redline-git`: compares caller-provided snapshots or reads staged Git index blobs; its
+  `check-staged` CLI can act as a manually configured local pre-commit gate.
 - Tests for detection, idempotent ingestion, cross-location correlation, and graph queries.
 - GitHub Actions checks for formatting, linting, tests, and Rust documentation.
 
