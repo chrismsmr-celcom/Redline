@@ -342,14 +342,27 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_client_can_ingest_and_filter() {
-        let app = build_router(SqliteEventStore::in_memory().unwrap(), b"test-token".to_vec());
+        let app = build_router(
+            SqliteEventStore::in_memory().unwrap(),
+            b"test-token".to_vec(),
+        );
         let body = serde_json::json!({"events":[event("event-1")]}).to_string();
-        let request = Request::builder().method("POST").uri("/v1/events")
-            .header(AUTHORIZATION, "Bearer test-token").header("content-type", "application/json")
-            .body(Body::from(body)).unwrap();
-        assert_eq!(app.clone().oneshot(request).await.unwrap().status(), StatusCode::OK);
-        let request = Request::builder().uri("/v1/events?agent_id=agent-a&minimum_severity=high")
-            .header(AUTHORIZATION, "Bearer test-token").body(Body::empty()).unwrap();
+        let request = Request::builder()
+            .method("POST")
+            .uri("/v1/events")
+            .header(AUTHORIZATION, "Bearer test-token")
+            .header("content-type", "application/json")
+            .body(Body::from(body))
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(request).await.unwrap().status(),
+            StatusCode::OK
+        );
+        let request = Request::builder()
+            .uri("/v1/events?agent_id=agent-a&minimum_severity=high")
+            .header(AUTHORIZATION, "Bearer test-token")
+            .body(Body::empty())
+            .unwrap();
         let response = app.oneshot(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let bytes = to_bytes(response.into_body(), 65536).await.unwrap();
@@ -360,9 +373,18 @@ mod tests {
 
     #[tokio::test]
     async fn rejects_unknown_filter_values() {
-        let app = build_router(SqliteEventStore::in_memory().unwrap(), b"test-token".to_vec());
-        let request = Request::builder().uri("/v1/events?minimum_severity=extreme")
-            .header(AUTHORIZATION, "Bearer test-token").body(Body::empty()).unwrap();
-        assert_eq!(app.oneshot(request).await.unwrap().status(), StatusCode::BAD_REQUEST);
+        let app = build_router(
+            SqliteEventStore::in_memory().unwrap(),
+            b"test-token".to_vec(),
+        );
+        let request = Request::builder()
+            .uri("/v1/events?minimum_severity=extreme")
+            .header(AUTHORIZATION, "Bearer test-token")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            app.oneshot(request).await.unwrap().status(),
+            StatusCode::BAD_REQUEST
+        );
     }
 }
