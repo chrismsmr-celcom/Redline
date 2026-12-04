@@ -162,10 +162,18 @@ impl SecurityEvent {
         if self.resource.trim().is_empty() {
             return Err(EventValidationError::MissingResource);
         }
-        if self.agent_id.as_ref().is_some_and(|value| value.trim().is_empty()) {
+        if self
+            .agent_id
+            .as_ref()
+            .is_some_and(|value| value.trim().is_empty())
+        {
             return Err(EventValidationError::EmptyAgentId);
         }
-        if self.session_id.as_ref().is_some_and(|value| value.trim().is_empty()) {
+        if self
+            .session_id
+            .as_ref()
+            .is_some_and(|value| value.trim().is_empty())
+        {
             return Err(EventValidationError::EmptySessionId);
         }
         Ok(())
