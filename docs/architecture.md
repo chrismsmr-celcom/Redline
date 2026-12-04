@@ -11,7 +11,8 @@ fingerprints. The `redline-lineage` crate connects those findings to the core ta
 and exposes ancestor/descendant queries. The `redline-git` crate observes staged and
 working-tree changes. The `redline-events` crate translates detector, lineage, Git watcher,
 and policy observations into a versioned metadata-only event contract and an in-memory
-validating/deduplicating ledger.
+validating/deduplicating ledger. The `redline-events-sqlite` crate provides optional durable
+storage, indexed filtering, pagination, and explicit retention.
 
 Core remains free of database, serialization, network, telemetry, framework, and LLM
 dependencies. The core is the single policy decision implementation. Future bindings
