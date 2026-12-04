@@ -1,0 +1,22 @@
+[package]
+name = "redline-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Authenticated loopback HTTP API for Redline security events"
+
+[dependencies]
+axum = { version = "0.7", features = ["json", "query"] }
+redline-events = { path = "../redline-events" }
+redline-events-sqlite = { path = "../redline-events-sqlite" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+subtle = "2"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+
+[lints]
+workspace = true
