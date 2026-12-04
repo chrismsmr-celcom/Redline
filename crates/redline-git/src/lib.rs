@@ -214,15 +214,9 @@ mod tests {
     #[test]
     fn same_value_with_different_key_does_not_correlate() {
         let old = format!("TOKEN={TOKEN}");
-        let before = analyze_changes(
-            &[change("config.env", Some(&old), Some(&old))],
-            &KEY,
-        );
+        let before = analyze_changes(&[change("config.env", Some(&old), Some(&old))], &KEY);
         let other_key = [12; 32];
-        let after = analyze_changes(
-            &[change("config.env", Some(&old), Some(&old))],
-            &other_key,
-        );
+        let after = analyze_changes(&[change("config.env", Some(&old), Some(&old))], &other_key);
         assert_ne!(
             before.findings[0].fingerprint,
             after.findings[0].fingerprint
