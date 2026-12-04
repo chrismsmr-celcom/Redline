@@ -12,13 +12,13 @@ The `redline-git` binary exposes `check-staged`, a small command suitable for a 
 pre-commit hook. It evaluates the staged index, not unstaged working-tree edits.
 
 It currently does **not**:
-- watch filesystem events or monitor a repository continuously;
+- receive native filesystem notifications (the watcher polls Git status instead);
 - identify which process or AI agent introduced a change;
 - install hooks automatically;
 - scan binary or non-UTF-8 file content;
 - guarantee that a remote branch or CI pipeline is protected.
 
-## Findings
+## Continuous repository watcher\n\nStart a local polling watcher (default interval: 1 second):\n\n```sh\nREDLINE_FINGERPRINT_KEY="$YOUR_64_HEX_CHAR_KEY" redline-git watch\n```\n\nOptional arguments are repository path, polling interval in milliseconds, and an\noptional JSONL history path:\n\n```sh\nREDLINE_FINGERPRINT_KEY="$YOUR_64_HEX_CHAR_KEY" \\\n  redline-git watch . 1000 ../redline-events.jsonl\n```\n\nSet `REDLINE_ACTOR_LABEL` to attach an integration-supplied label to emitted events.\nThis label is caller-provided metadata, not verified attribution: the watcher cannot\nprove which process or AI agent made a change. Keep history outside the repository and\nprotect it according to your local security policy. Stop the watcher with Ctrl+C.\n\nThe watcher monitors Git-reported modified, added, deleted, renamed, and untracked paths.\nIt uses a polling loop rather than native filesystem events. It scans a path when its\nworking-tree content signature changes and compares the current text with its `HEAD`\nversion. It does not yet provide a dashboard, long-term event database, or process-level\nattribution. Binary/non-UTF-8 files are reported as skipped on stderr and are not scanned;\ntreat those paths as coverage gaps, never as clean results.\n\nHistory records contain timestamps, optional actor labels, paths, line/column positions,\nrule IDs, keyed fingerprints, and statuses only. They do not contain raw secrets or file\ncontents.\n\n## Findings
 
 | Status | Meaning |
 | --- | --- |
