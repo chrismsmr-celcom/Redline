@@ -57,10 +57,7 @@ pub struct GitScanReport {
 ///
 /// This is an analysis library, not a Git watcher or pre-commit hook. It makes no claim
 /// that a commit was blocked or that an AI agent performed a particular operation.
-pub fn analyze_changes(
-    changes: &[GitFileChange],
-    fingerprint_key: &[u8; 32],
-) -> GitScanReport {
+pub fn analyze_changes(changes: &[GitFileChange], fingerprint_key: &[u8; 32]) -> GitScanReport {
     let mut before_by_fingerprint: HashMap<String, HashSet<String>> = HashMap::new();
     let mut after_by_fingerprint: HashMap<String, HashSet<String>> = HashMap::new();
     let mut before_findings = Vec::new();
@@ -108,13 +105,20 @@ pub fn analyze_changes(
     }
 
     findings.sort_by(|left, right| {
-        (&left.path, left.line, left.column, left.rule_id, status_order(left.status)).cmp(&(
-            &right.path,
-            right.line,
-            right.column,
-            right.rule_id,
-            status_order(right.status),
-        ))
+        (
+            &left.path,
+            left.line,
+            left.column,
+            left.rule_id,
+            status_order(left.status),
+        )
+            .cmp(&(
+                &right.path,
+                right.line,
+                right.column,
+                right.rule_id,
+                status_order(right.status),
+            ))
     });
 
     GitScanReport {
@@ -195,10 +199,7 @@ mod tests {
             &KEY,
         );
         assert_eq!(report.findings.len(), 1);
-        assert_eq!(
-            report.findings[0].status,
-            ChangeStatus::RelocatedOrCopied
-        );
+        assert_eq!(report.findings[0].status, ChangeStatus::RelocatedOrCopied);
         assert_eq!(report.findings[0].path, "new.env");
     }
 
