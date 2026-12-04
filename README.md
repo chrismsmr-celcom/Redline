@@ -127,7 +127,7 @@ integrations remain under development.
 | Initial secret detection catalogue | Implemented; coverage is not exhaustive |
 | SQLite adapter | Implemented |
 | Git snapshot analysis library | Initial implementation |
-| Automatic Git watcher and hooks | Planned |
+| Polling Git working-tree watcher | Initial implementation |\n| Native filesystem watcher and managed hook installer | Planned |
 | PostgreSQL adapter | Planned |
 | Python and Node.js bindings | Planned |
 | Stable C ABI | Planned |
