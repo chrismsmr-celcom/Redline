@@ -2,34 +2,67 @@
 
 ## Current scope
 
-The `redline-git` crate provides two ways to analyze Git changes:
-
+The `redline-git` crate provides:
 - A library API for caller-provided before/after snapshots.
-- `scan_staged_changes`, which reads the Git index and the corresponding `HEAD` blobs
-  directly from a local repository using Git subprocesses.
+- `scan_staged_changes`, which reads staged Git index blobs and their corresponding
+  `HEAD` versions.
+- A polling watcher for Git-reported working-tree changes, with optional JSONL history.
 
-The `redline-git` binary exposes `check-staged`, a small command suitable for a local
-pre-commit hook. It evaluates the staged index, not unstaged working-tree edits.
+The staged scanner evaluates the Git index, not unstaged working-tree edits. The watcher
+evaluates the current working-tree copy of changed paths.
 
-It currently does **not**:
-- receive native filesystem notifications (the watcher polls Git status instead);
-- identify which process or AI agent introduced a change;
-- install hooks automatically;
-- scan binary or non-UTF-8 file content;
-- guarantee that a remote branch or CI pipeline is protected.
+Current limitations:
+- The watcher polls Git status; it does not receive native filesystem notifications.
+- It cannot independently identify which process or AI agent introduced a change.
+- Hooks are not installed automatically.
+- Binary and non-UTF-8 content is not scanned.
+- It does not guarantee that a remote branch or CI pipeline is protected.
 
-## Continuous repository watcher\n\nStart a local polling watcher (default interval: 1 second):\n\n```sh\nREDLINE_FINGERPRINT_KEY="$YOUR_64_HEX_CHAR_KEY" redline-git watch\n```\n\nOptional arguments are repository path, polling interval in milliseconds, and an\noptional JSONL history path:\n\n```sh\nREDLINE_FINGERPRINT_KEY="$YOUR_64_HEX_CHAR_KEY" \\\n  redline-git watch . 1000 ../redline-events.jsonl\n```\n\nSet `REDLINE_ACTOR_LABEL` to attach an integration-supplied label to emitted events.\nThis label is caller-provided metadata, not verified attribution: the watcher cannot\nprove which process or AI agent made a change. Keep history outside the repository and\nprotect it according to your local security policy. Stop the watcher with Ctrl+C.\n\nThe watcher monitors Git-reported modified, added, deleted, renamed, and untracked paths.\nIt uses a polling loop rather than native filesystem events. It scans a path when its\nworking-tree content signature changes and compares the current text with its `HEAD`\nversion. It does not yet provide a dashboard, long-term event database, or process-level\nattribution. Binary/non-UTF-8 files are reported as skipped on stderr and are not scanned;\ntreat those paths as coverage gaps, never as clean results.\n\nHistory records contain timestamps, optional actor labels, paths, line/column positions,\nrule IDs, keyed fingerprints, and statuses only. They do not contain raw secrets or file\ncontents.\n\n## Findings
+## Continuous repository watcher
+
+Start a local polling watcher (default interval: 1 second):
+
+```sh
+REDLINE_FINGERPRINT_KEY="$YOUR_64_HEX_CHAR_KEY" redline-git watch
+```
+
+Optional arguments are repository path, polling interval in milliseconds, and an
+optional JSONL history path:
+
+```sh
+REDLINE_FINGERPRINT_KEY="$YOUR_64_HEX_CHAR_KEY" \
+  redline-git watch . 1000 ../redline-events.jsonl
+```
+
+Set `REDLINE_ACTOR_LABEL` to attach an integration-supplied label to emitted events.
+This label is caller-provided metadata, not verified attribution: the watcher cannot
+prove which process or AI agent made a change. Keep history outside the repository and
+protect it according to your local security policy. Stop the watcher with Ctrl+C.
+
+The watcher monitors Git-reported modified, added, deleted, renamed, and untracked paths.
+It uses a polling loop rather than native filesystem events. It scans a path when its
+working-tree content signature changes and compares the current text with its `HEAD`
+version. It does not yet provide a dashboard, long-term event database, or process-level
+attribution.
+
+Binary/non-UTF-8 files are reported as skipped on stderr and are not scanned; treat those
+paths as coverage gaps, never as clean results.
+
+History records contain timestamps, optional actor labels, paths, line/column positions,
+rule IDs, keyed fingerprints, and statuses only. They do not contain raw secrets or file
+contents.
+
+## Findings
 
 | Status | Meaning |
 | --- | --- |
-| `Introduced` | Fingerprint appears in the staged snapshot, but not in `HEAD`. |
+| `Introduced` | Fingerprint appears in the new snapshot, but not in `HEAD`. |
 | `Retained` | Fingerprint remains at the same path. |
 | `RelocatedOrCopied` | Fingerprint existed in `HEAD`, but is now observed at another path. |
-| `Removed` | Fingerprint existed in `HEAD` and is absent from the staged snapshot. |
+| `Removed` | Fingerprint existed in `HEAD` and is absent from the new snapshot. |
 
 A move and a copy cannot be distinguished from snapshots alone. The report therefore
-uses the combined status `RelocatedOrCopied`. The current adapter expands renames into
-delete/add paths so keyed fingerprints can correlate the old and new locations.
+uses the combined status `RelocatedOrCopied`.
 
 ## CLI: staged pre-commit check
 
@@ -107,14 +140,14 @@ for finding in report.findings {
 - The fingerprint key must be stable for intended correlation and protected outside Git.
 - A different key intentionally prevents correlation across environments.
 - The adapter invokes Git with argument arrays and does not execute a shell command.
-- Current detection supports UTF-8 text only; non-UTF-8 staged content fails the scan
-  rather than being silently treated as clean.
+- Current detection supports UTF-8 text only; non-UTF-8 content is a coverage gap, not a clean result.
 - A fingerprint is not encryption and does not make an exposed credential safe. Rotate
   credentials that may have been exposed.
 
 ## Remaining integration work
 
-The staged scanner is a local repository adapter and the CLI can serve as a manually
-configured local pre-commit gate. A future release can add a managed installer, CI
-integration, binary-aware scanning, and agent-specific attribution. None of those
-capabilities is claimed by the current implementation.
+The polling watcher adds continuous observation of Git-reported working-tree changes and
+optional JSONL event history. A future release can add native filesystem notifications,
+a managed hook installer, CI integration, binary-aware scanning, and verifiable
+agent-specific attribution. None of those capabilities is claimed by the current
+implementation.
