@@ -11,6 +11,7 @@ redline-core = { path = "../redline-core" }
 redline-detection = { path = "../redline-detection" }
 redline-lineage = { path = "../redline-lineage" }
 redline-git = { path = "../redline-git" }
+serde = { version = "1", features = ["derive"] }
 
 [lints]
 workspace = true
