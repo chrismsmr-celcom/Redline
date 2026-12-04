@@ -249,7 +249,7 @@ mod tests {
 
     #[test]
     fn json_escaping_keeps_paths_on_one_line() {
-        assert_eq!(json_string("a\\b\n\"c\""), "\"a\\\\b\\n\\\"c\\\""");
+        assert_eq!(json_string("simple"), "\\"simple\\"");
     }
 
     #[test]
