@@ -8,7 +8,10 @@ registry, and a versioned metadata-only snapshot/storage contract. The
 `redline-storage-sqlite` crate provides SQLite persistence. The `redline-detection`
 crate scans caller-provided UTF-8 text and returns metadata-only findings with keyed
 fingerprints. The `redline-lineage` crate connects those findings to the core taint graph
-and exposes ancestor/descendant queries.
+and exposes ancestor/descendant queries. The `redline-git` crate observes staged and
+working-tree changes. The `redline-events` crate translates detector, lineage, Git watcher,
+and policy observations into a versioned metadata-only event contract and an in-memory
+validating/deduplicating ledger.
 
 Core remains free of database, serialization, network, telemetry, framework, and LLM
 dependencies. The core is the single policy decision implementation. Future bindings
@@ -25,8 +28,8 @@ policy logic.
 - **Lineage:** maps keyed detection fingerprints to stable taint identities, records
   additional observed locations as child occurrences, and queries validated provenance
   snapshots. It does not scan files or observe agent activity itself.
-- **Event contract:** schema version, UTC event timestamp, agent/session/integration identity,
-  operation, resource, destination, and provenance metadata.
+- **Agent event contract:** normalized operation, resource, destination, agent/session/integration identity, and provenance metadata.
+- **Security Event Engine:** versioned event source/kind/severity/outcome, resource, actor context, and typed metadata payloads from detection, lineage, Git monitoring, and policy decisions. The in-memory ledger validates and deduplicates by event ID.
 - **Taint and provenance:** deterministic in-memory registry, stable taint IDs, source
   records, and parent-to-child transformation edges. Multi-parent propagation takes
   the maximum confidentiality and least-trusted trust value independently. An
@@ -65,7 +68,8 @@ policy logic.
    occurrence edges.
 4. The core validates events and evaluates policy.
 5. The integration enforces the decision only if it owns a real enforcement point.
-6. Audit persistence and telemetry run outside the critical decision path.
+6. The Security Event Engine normalizes observations for audit and dashboard consumers.
+7. Durable audit persistence and telemetry run outside the critical decision path.
 
 A library cannot intercept arbitrary process, filesystem, or network activity by itself.
 Coverage depends on the integration and operating-system enforcement available.
