@@ -68,7 +68,9 @@ impl std::fmt::Display for GitScanError {
             Self::InvalidUtf8Content(path) => {
                 write!(formatter, "staged file is not UTF-8 text: {path}")
             }
-            Self::UnmergedPath(path) => write!(formatter, "path has unresolved merge stages: {path}"),
+            Self::UnmergedPath(path) => {
+                write!(formatter, "path has unresolved merge stages: {path}")
+            }
         }
     }
 }
@@ -171,12 +173,23 @@ pub fn scan_staged_changes(
 
     let paths_output = git_output(
         repository,
-        ["diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=ACMRDT"],
+        [
+            "diff",
+            "--cached",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            "--diff-filter=ACMRDT",
+        ],
     )?;
     ensure_success(&paths_output, "could not list staged paths")?;
 
     let mut changes = Vec::new();
-    for raw_path in paths_output.stdout.split(|byte| *byte == 0).filter(|part| !part.is_empty()) {
+    for raw_path in paths_output
+        .stdout
+        .split(|byte| *byte == 0)
+        .filter(|part| !part.is_empty())
+    {
         let path = std::str::from_utf8(raw_path)
             .map_err(|_| GitScanError::InvalidUtf8Path)?
             .to_owned();
@@ -201,7 +214,11 @@ pub fn scan_staged_changes(
             None
         };
 
-        changes.push(GitFileChange { path, before, after });
+        changes.push(GitFileChange {
+            path,
+            before,
+            after,
+        });
     }
 
     Ok(analyze_changes(&changes, fingerprint_key))
@@ -235,7 +252,10 @@ fn ensure_success(output: &Output, context: &str) -> Result<(), GitScanError> {
         Ok(())
     } else {
         let details = String::from_utf8_lossy(&output.stderr);
-        Err(GitScanError::GitCommandFailed(format!("{context}: {}", details.trim())))
+        Err(GitScanError::GitCommandFailed(format!(
+            "{context}: {}",
+            details.trim()
+        )))
     }
 }
 
