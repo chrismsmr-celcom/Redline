@@ -67,14 +67,17 @@ pub fn watch_repository(
                 .create(true)
                 .append(true)
                 .open(path)
-                .map_err(|error| GitScanError::GitCommandFailed(format!(
-                    "could not open history file: {error}"
-                )))?,
+                .map_err(|error| {
+                    GitScanError::GitCommandFailed(format!("could not open history file: {error}"))
+                })?,
         ),
         None => None,
     };
 
-    eprintln!("REDLINE watch active; polling every {} ms", interval.as_millis());
+    eprintln!(
+        "REDLINE watch active; polling every {} ms",
+        interval.as_millis()
+    );
     loop {
         let changed = changed_paths(repository)?;
         let mut changes = Vec::new();
@@ -128,7 +131,11 @@ pub fn watch_repository(
             if before.is_none() && after.is_none() && absolute.exists() {
                 continue;
             }
-            changes.push(GitFileChange { path, before, after });
+            changes.push(GitFileChange {
+                path,
+                before,
+                after,
+            });
         }
 
         // Forget signatures for paths no longer reported as changed, allowing a later
@@ -209,7 +216,11 @@ fn signature_for(bytes: Option<&[u8]>) -> u64 {
 }
 
 fn event_json(event: &WatchEvent) -> String {
-    let actor = event.actor.as_deref().map(json_string).unwrap_or_else(|| "null".to_owned());
+    let actor = event
+        .actor
+        .as_deref()
+        .map(json_string)
+        .unwrap_or_else(|| "null".to_owned());
     format!(
         "{{\"observed_at_unix_ms\":{},\"actor\":{},\"path\":{},\"line\":{},\"column\":{},\"rule_id\":{},\"fingerprint\":{},\"status\":{}}}",
         event.observed_at_unix_ms,
