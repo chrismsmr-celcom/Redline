@@ -23,9 +23,9 @@ external LLM, or remote policy service.
 
 > **Project status:** early development. The repository includes the initial Rust core,
 > deterministic policy evaluator, in-memory taint/provenance registry, metadata-only
-> storage contract, SQLite persistence adapter, secret detection crate, and the first
-> detection-to-lineage bridge. Git monitoring, agent integrations, dashboard, and
-> PostgreSQL storage are not yet implemented.
+> storage contract, SQLite persistence adapter, secret detection crate, detection-to-lineage
+> bridge, and initial Git snapshot analysis library. Automatic Git monitoring, agent
+> integrations, dashboard, and PostgreSQL storage are not yet implemented.
 
 ## Why Redline
 
@@ -92,9 +92,9 @@ integrations. Each adapter will need documented observation and enforcement cove
    (where supported)
 ```
 
-This is the intended architecture. Detection, initial provenance, and the detection-to-lineage
-bridge are implemented as libraries. Persistent provenance, bindings, Git monitoring,
-dashboard, and agent integrations remain under development.
+This is the intended architecture. Detection, initial provenance, detection-to-lineage,
+and caller-provided Git snapshot analysis are implemented as libraries. Automatic Git
+watching/hooks, bindings, dashboard, and agent integrations remain under development.
 
 ## Current implementation
 
@@ -144,8 +144,9 @@ cd Redline
 cargo test --workspace
 ```
 
-The detector and lineage components are currently library APIs. They do not yet provide
-a command-line scanner, automatic repository traversal, or agent runtime hooks.
+The detector, lineage, and Git snapshot analysis components are library APIs. They do not
+yet provide a command-line scanner, automatic repository traversal, Git hooks, or agent
+runtime hooks.
 
 ## Development
 
