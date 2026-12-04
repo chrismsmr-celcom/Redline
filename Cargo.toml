@@ -6,6 +6,7 @@ members = [
     "crates/redline-lineage",
     "crates/redline-git",
     "crates/redline-events",
+    "crates/redline-events-sqlite",
     "crates/redline-storage-sqlite",
     "crates/redline-storage-test-suite",
 ]
