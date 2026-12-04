@@ -8,9 +8,9 @@ use redline_core::{Decision, DecisionAction, ReasonCode};
 use redline_detection::{Confidence, DetectionReport, SecretKind};
 use redline_git::{ChangeStatus, WatchEvent};
 use redline_lineage::SecretObservation;
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fmt;
-use serde::{Deserialize, Serialize};
 
 /// Current version of the normalized security event schema.
 pub const CURRENT_SECURITY_EVENT_SCHEMA_VERSION: u16 = 1;
