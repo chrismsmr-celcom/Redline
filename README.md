@@ -1,9 +1,9 @@
 # Redline
 
 <p align="center">
-  <strong>Protect the data. Not just the agent.</strong>
+  <strong>Know where your secrets go. Not just where they are found.</strong>
   <br />
-  Local-first data protection runtime for AI coding agents.
+  Sensitive-data lineage and security intelligence for software development.
 </p>
 
 <p align="center">
@@ -14,136 +14,216 @@
   <img src="https://img.shields.io/badge/deployment-local--first-2ea44f" alt="Local first" />
 </p>
 
-Redline is an embeddable security runtime being built to track sensitive data, understand
-where it flows, evaluate security policies, and enforce decisions at supported AI-agent
-integration points.
+Redline is a local-first security project for discovering sensitive data, tracing its
+observable movement, and understanding where it may be exposed across software
+repositories and AI-assisted development workflows.
 
-It is designed to run inside the customer's environment. No mandatory Redline cloud,
-external LLM, or remote policy service.
+It is designed for code written by people and code produced or modified by AI agents.
+Redline aims to connect three things that are often investigated separately:
 
-> **Project status:** early development. The repository includes the initial Rust core,
-> deterministic policy evaluator, in-memory taint/provenance registry, metadata-only
-> storage contract, SQLite persistence adapter, secret detection crate, detection-to-lineage
-> bridge, Git snapshot analysis, staged-index scanning, and a polling working-tree watcher
-> with optional JSONL event history. Native filesystem notifications, agent integrations,
-> dashboard, and PostgreSQL storage are not yet implemented.
+- **Data:** what sensitive information was found.
+- **Lineage:** where that information was observed and how it may have moved.
+- **Actor and context:** which developer workflow, integration, or agent supplied the
+  observation.
 
-## Why Redline
+The long-term product is a developer security experience built around evidence and
+traceability: repository findings, source-to-sink analysis, agent activity, and
+contextual pull-request reviews.
 
-AI coding agents can read files, call tools, execute commands, and move information between
-systems. Prompt instructions alone are not a reliable security boundary.
+> **Project status:** early development. The current Rust workspace includes a
+> deterministic policy core, in-memory taint/provenance registry, metadata-only storage
+> contract, SQLite persistence, an initial secret detector, a detection-to-lineage bridge,
+> Git snapshot and staged-index scanning, a polling working-tree watcher, normalized
+> security events, SQLite event storage, and an authenticated loopback HTTP API.
+> These are foundational components, not a complete end-to-end product. Semantic
+> cross-function code analysis, native filesystem notifications, verified agent
+> attribution, agent adapters, GitHub App / pull-request review, dashboard, Python and
+> Node.js bindings, and PostgreSQL storage are not yet implemented.
 
-Redline is being designed to provide a runtime layer between agents and the operations
-they perform:
+## The problem
 
-- Detect known credential patterns in caller-provided text.
-- Correlate repeated detections using locally keyed fingerprints.
-- Track observed secret occurrences and their provenance metadata.
-- Evaluate the destination before sensitive data leaves a trusted boundary.
-- Apply explicit **ALLOW**, **BLOCK**, or **REVIEW** decisions.
-- Preserve uncertainty when a transformation or data flow cannot be observed.
-- Keep policy evaluation and customer data inside the customer's environment.
+Finding a credential in a file is useful, but it does not explain the full risk.
+
+A secret may be introduced in a configuration file, copied into another module,
+serialized into a payload, included in a log, or sent to an external service. AI coding
+agents add another source of activity: they can read project files, edit code, invoke
+tools, and move information across workflow boundaries.
+
+Existing secret scanners and static-analysis tools already cover important parts of this
+problem. Redline is not trying to replace every scanner or general-purpose code-review
+tool. Its product direction is to connect sensitive-data discovery with provenance and
+observable propagation, then explain that context to developers.
+
+## Product direction
+
+Redline has two complementary analysis surfaces backed by one shared data model and
+lineage engine.
+
+| Surface | What Redline aims to understand |
+| --- | --- |
+| **Code security** | Sensitive data in repositories, files, commits, branches, and pull requests; code-level source-to-sink paths and changes over time. |
+| **AI-agent security** | Sensitive data observed during agent sessions, file operations, prompts, tool calls, MCP interactions, and other supported integration events. |
+
+The two surfaces must not become separate products. Repository scanners and runtime
+integrations should emit normalized observations that can be correlated in the same
+lineage model.
+
+### The questions Redline should answer
+
+1. What sensitive data was discovered, and where?
+2. Where did the data originate?
+3. In which files, variables, functions, or operations was it observed?
+4. Was it copied, transformed, serialized, logged, or sent to another destination?
+5. Which developer workflow, process, or AI-agent integration supplied the evidence?
+6. What is known, what is inferred, and what remains unobserved?
+
+Redline must distinguish a statically possible flow from a transfer actually observed at
+runtime. A correlation or matching fingerprint is not proof that a particular copy
+operation was intercepted.
+
+### Intended developer experience
+
+The target experience is a focused security review, not a general-purpose AI code review.
+For a finding, Redline should explain:
+
+- the sensitive-data source;
+- the observed or statically identified propagation path;
+- the destination or sink and why it matters;
+- the relevant commit, pull request, or agent-session context;
+- evidence, confidence, coverage limitations, and a practical remediation.
+
+GitHub pull-request comments and a dashboard are planned product surfaces, not current
+capabilities.
 
 ## Design principles
 
 | Principle | What it means |
 | --- | --- |
-| Local-first | No mandatory cloud account, hosted database, or external LLM. |
-| Library-first | Embed the core directly; use an optional local service when needed. |
-| Data minimization | No raw secrets or complete payloads persisted by default. |
-| Explicit provenance | Unknown lineage never silently clears taint. |
-| Verifiable enforcement | Claim blocking only where an integration has a real enforcement point. |
-| One security engine | Native bindings and the local service use the same policy engine. |
+| **Local-first** | No mandatory Redline cloud, hosted database, or external LLM. |
+| **One shared engine** | Repository collectors and runtime adapters use the same event, classification, and lineage contracts. |
+| **Evidence before claims** | Clearly distinguish static possibilities, observed events, and inferred correlations. |
+| **Data minimization** | Do not persist raw secrets or complete payloads by default. |
+| **Explicit provenance** | Unknown or partial lineage never silently becomes clean or trusted. |
+| **Honest coverage** | Report unsupported files, transformations, tools, and integration boundaries as coverage gaps. |
+| **Composable** | Integrate with existing scanners, static-analysis engines, Git providers, and telemetry systems rather than reimplementing all of them. |
+| **Observe by default** | Initial product behavior is visibility and investigation; automatic blocking is not the V1 goal. |
 
-## Integration targets
+## Architecture
 
-The following ecosystems are **planned integration targets**, not currently supported
-integrations. Each adapter will need documented observation and enforcement coverage.
-
-<p align="center">
-  <img src="https://img.shields.io/badge/Claude_Code-planned-6B5B95?logo=anthropic&logoColor=white" alt="Claude Code planned" />
-  <img src="https://img.shields.io/badge/OpenAI_Codex-planned-555555?logo=openai&logoColor=white" alt="OpenAI Codex planned" />
-  <img src="https://img.shields.io/badge/Cursor-planned-222222?logo=cursor" alt="Cursor planned" />
-  <img src="https://img.shields.io/badge/MCP-planned-444444?logo=modelcontextprotocol" alt="MCP planned" />
-</p>
-
-## How it fits
+The intended architecture has a shared core with multiple collectors:
 
 ```text
-       AI agent
-          |
-          v
-  Supported integration
-          |
-          v
-  +---------------------+
-  |   Redline runtime   |
-  |                     |
-  |  Event validation   |
-  |  Secret detection   |
-  |  Taint & provenance |
-  |  Policy evaluation  |
-  +---------------------+
-          |
-          v
-   ALLOW / BLOCK / REVIEW
-          |
-          v
-   Enforced operation
-   (where supported)
+                  CODE WORKFLOWS
+       Git / files / commits / pull requests
+                         |
+                  Code collectors
+          Git diffs / scanners / AST analysis
+                         |
+                         v
++------------------------------------------------+
+|             NORMALIZED EVENT CONTRACT          |
++------------------------------------------------+
+                         ^
+                         |
+                Runtime collectors
+       SDK / agent hooks / MCP / tool events
+                         |
+                 AI-AGENT WORKFLOWS
+
+                         |
+                         v
++------------------------------------------------+
+|          SENSITIVE-DATA INTELLIGENCE           |
+|                                                |
+|  Detection  |  Classification  |  Taint        |
+|  Lineage    |  Correlation      |  Risk analysis|
++------------------------------------------------+
+                         |
+                         v
++------------------------------------------------+
+|       Findings / Evidence / Lineage Graph      |
++------------------------------------------------+
+             |                    |
+             v                    v
+       Local storage        Developer surfaces
+       SQLite / PG*         CLI / API / PR / UI*
 ```
 
-This is the intended architecture. Detection, initial provenance, detection-to-lineage,
-caller-provided Git snapshot analysis, staged-index scanning, and a polling working-tree
-watcher are implemented as a library and CLI. Native filesystem notifications, managed
-hook installation, bindings, dashboard, and agent integrations remain under development.
+`*` Planned components.
+
+The current implementation is a Rust library workspace. The core owns the shared
+classification, provenance, event-validation, and deterministic policy primitives.
+Collectors and adapters must provide only observations they can substantiate.
+
+### Important architectural distinction
+
+Redline combines two kinds of evidence:
+
+- **Static analysis:** identifies a possible path through code, based on supported
+  language and analysis rules. It does not prove the path executed.
+- **Runtime observation:** records activity seen at a supported integration boundary.
+  It cannot reveal operations outside that boundary.
+
+When both are available, Redline can correlate them using project, revision, source,
+actor/session, and privacy-preserving identifiers. It must preserve the origin and
+confidence of each piece of evidence.
 
 ## Current implementation
+
+The repository currently contains:
 
 - Rust workspace and `redline-core` crate.
 - Normalized agent event model and deterministic policy decisions.
 - Separate confidentiality and trust dimensions.
 - In-memory taint propagation and provenance graph.
 - Observed-location propagation without storing file contents.
-- Versioned metadata-only taint snapshots and validation.
+- Versioned metadata-only taint snapshots and structural validation.
 - SQLite persistence adapter and storage conformance suite.
-- `redline-detection`: deterministic rules for common provider tokens, JWT-shaped values,
-  private-key markers, and credential assignments.
+- `redline-detection`: deterministic rules for selected provider tokens, JWT-shaped
+  values, private-key markers, and credential assignments.
 - Keyed BLAKE3 fingerprints; detection findings contain no matched values or excerpts.
 - `redline-lineage`: links detections to taint records, correlates repeated fingerprints,
   creates observed-occurrence edges, and queries ancestor/descendant lineage.
-- `redline-git`: compares caller-provided snapshots, reads staged Git index blobs, and
-  polls Git-reported working-tree changes with optional JSONL event history; its
-  `check-staged` CLI can act as a manually configured local pre-commit gate.
-- `redline-events`: normalizes detection, lineage, Git watcher, and policy decisions into
-  versioned metadata-only events; includes an in-memory ledger with validation and ID deduplication.
-- `redline-events-sqlite`: persists normalized events with ID deduplication, indexed filters,
-  pagination, explicit retention, and integrity checks.
+- `redline-git`: caller-provided Git snapshot analysis, staged-index scanning, and a
+  polling working-tree watcher with optional JSONL event history.
+- `redline-events`: versioned metadata-only events for detection, lineage, Git watcher,
+  and policy observations, with validation and ID deduplication.
+- `redline-events-sqlite`: durable event storage, indexed filtering, pagination,
+  explicit retention, and integrity checks.
 - `redline-api`: authenticated loopback HTTP service for event ingestion, filtering, and
   statistics, with bounded request bodies and per-client rate limiting.
 - Tests for detection, idempotent ingestion, cross-location correlation, and graph queries.
 - GitHub Actions checks for formatting, linting, tests, and Rust documentation.
 
-### Planned components
+The current lineage graph records observations delivered to Redline. A matching keyed
+fingerprint can correlate the same value across observations made with the same key; it
+does not prove that Redline intercepted the copy or knows every intermediate operation.
+
+### Current component status
 
 | Component | Status |
 | --- | --- |
-| Rust core and decision model | Initial implementation |
-| In-memory taint propagation and provenance | Implemented |
+| Rust core, event validation, and decision model | Initial implementation |
+| Confidentiality and trust classification | Implemented |
+| In-memory taint and provenance registry | Implemented |
+| Metadata-only snapshot and storage contract | Implemented |
+| Initial secret detection catalogue | Implemented; limited coverage |
 | Detection-to-lineage bridge and graph queries | Initial implementation |
-| Versioned snapshot and storage contract | Implemented |
-| Initial secret detection catalogue | Implemented; coverage is not exhaustive |
-| SQLite adapter | Implemented |
-| Git snapshot analysis library | Initial implementation |
-| Polling Git working-tree watcher | Initial implementation |
+| SQLite snapshot adapter | Implemented |
+| Git snapshot analysis | Initial implementation |
+| Staged Git index scanner | Initial implementation |
+| Polling working-tree watcher | Initial implementation |
 | Normalized security event contract and in-memory ledger | Initial implementation |
-| Persistent SQLite security event store | Initial implementation |
-| PostgreSQL adapter | Planned |
-| Python and Node.js bindings | Planned |
-| Stable C ABI | Planned |
+| Persistent SQLite event store | Initial implementation |
 | Authenticated loopback event API | Initial implementation |
+| Semantic source-to-sink code analysis | Planned |
+| Native filesystem notifications and managed hook installer | Planned |
+| Python and Node.js bindings | Planned |
+| Claude Code, Codex, Cursor, and MCP adapters | Planned |
+| Verifiable agent/process attribution | Planned |
+| GitHub App and pull-request review | Planned |
 | Dashboard | Planned |
-| Claude Code, Codex, Cursor and MCP adapters | Planned |
+| PostgreSQL adapter | Planned |
 
 ## Quick start
 
@@ -155,9 +235,40 @@ cd Redline
 cargo test --workspace
 ```
 
-The detector, lineage, and Git snapshot analysis components are library APIs. The
-`redline-git` binary also provides `check-staged` and `watch` commands. The watcher polls
-Git status; it does not install hooks or attribute changes to an agent automatically.
+The detector, lineage, and Git analysis components are currently library APIs. The
+`redline-git` binary provides `check-staged` and `watch` commands.
+
+The watcher polls Git status. It does not install hooks or automatically verify which
+process or AI agent introduced a change.
+
+### Scan staged changes
+
+Build or install the Git scanner:
+
+```sh
+cargo install --path crates/redline-git
+```
+
+Set a stable 32-byte fingerprint key as 64 hexadecimal characters. Keep it outside the
+repository and out of CI logs.
+
+Linux/macOS:
+
+```sh
+export REDLINE_FINGERPRINT_KEY="$YOUR_64_HEX_CHAR_KEY"
+redline-git check-staged
+```
+
+PowerShell:
+
+```powershell
+$env:REDLINE_FINGERPRINT_KEY = "YOUR_64_HEX_CHAR_KEY"
+redline-git check-staged
+```
+
+The staged scanner evaluates the Git index, not unstaged working-tree edits. See
+[Git change monitoring](docs/git-monitoring.md) for the watcher, exit codes, and optional
+manual Git hook setup.
 
 ## Development
 
@@ -171,7 +282,42 @@ cargo doc --workspace --no-deps
 ```
 
 Every security-sensitive feature should include unit tests, adversarial tests where
-applicable, and documentation in the same change.
+applicable, and documentation in the same change. Tests must use synthetic credentials
+only.
+
+## Roadmap
+
+The product should be developed in this order:
+
+1. **Harden the foundation:** stabilize event contracts, storage semantics, fingerprint
+   handling, classification, and reproducible tests.
+2. **Improve code intelligence:** add supported-language analysis, Git diff context,
+   source/sink models, propagators, sanitizers, and explicit static-flow evidence.
+3. **Add runtime integrations:** introduce SDK and agent/MCP adapters with documented
+   observation boundaries and verified attribution where available.
+4. **Correlate evidence:** connect repository revisions, static paths, runtime events,
+   and agent sessions without overstating what the data proves.
+5. **Build the developer experience:** add GitHub pull-request findings, investigation
+   workflows, and a dashboard once the underlying findings are reliable.
+6. **Expand carefully:** add more languages, integrations, storage backends, and optional
+   advanced analysis only when benchmarks justify the complexity.
+
+Redline should integrate with established scanners and analysis engines where practical.
+Its differentiation must come from the quality of its cross-workflow provenance,
+correlation, evidence, and developer experience—not from claiming to replace every
+existing security tool.
+
+## Relationship to Cerbere AG
+
+Redline and Cerbere AG are complementary but independent projects.
+
+- **Redline — visibility and intelligence:** discover sensitive data, trace provenance,
+  correlate observations, and support investigation.
+- **Cerbere AG — runtime protection and governance:** evaluate agent actions against
+  policies and enforce allow, block, or review decisions at supported integration points.
+
+Redline may provide context or evidence to Cerbere AG through documented interfaces in
+the future. Neither product should require the other to operate.
 
 ## Documentation
 
