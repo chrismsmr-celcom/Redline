@@ -173,7 +173,7 @@ pub fn scan_staged_changes(
         repository,
         ["diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=ACMRDT"],
     )?;
-    ensure_success(paths_output, "could not list staged paths")?;
+    ensure_success(&paths_output, "could not list staged paths")?;
 
     let mut changes = Vec::new();
     for raw_path in paths_output.stdout.split(|byte| *byte == 0).filter(|part| !part.is_empty()) {
@@ -182,7 +182,7 @@ pub fn scan_staged_changes(
             .to_owned();
 
         let unmerged = git_output(repository, ["ls-files", "--unmerged", "--", &path])?;
-        ensure_success(unmerged, "could not inspect merge state")?;
+        ensure_success(&unmerged, "could not inspect merge state")?;
         if !unmerged.stdout.is_empty() {
             return Err(GitScanError::UnmergedPath(path));
         }
@@ -214,7 +214,7 @@ fn object_exists(repository: &Path, object: &str) -> Result<bool, GitScanError> 
 
 fn read_git_text(repository: &Path, object: &str, path: &str) -> Result<String, GitScanError> {
     let output = git_output(repository, ["show", object])?;
-    ensure_success(output.clone(), "could not read a Git blob")?;
+    ensure_success(&output, "could not read a Git blob")?;
     String::from_utf8(output.stdout).map_err(|_| GitScanError::InvalidUtf8Content(path.to_owned()))
 }
 
@@ -230,7 +230,7 @@ fn git_output<const N: usize>(
         .map_err(|_| GitScanError::GitUnavailable)
 }
 
-fn ensure_success(output: Output, context: &str) -> Result<(), GitScanError> {
+fn ensure_success(output: &Output, context: &str) -> Result<(), GitScanError> {
     if output.status.success() {
         Ok(())
     } else {
