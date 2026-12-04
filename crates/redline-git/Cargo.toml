@@ -1,0 +1,13 @@
+[package]
+name = "redline-git"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Metadata-only Git change analysis for Redline"
+
+[dependencies]
+redline-detection = { path = "../redline-detection" }
+
+[lints]
+workspace = true
