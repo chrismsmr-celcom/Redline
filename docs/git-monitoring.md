@@ -2,68 +2,119 @@
 
 ## Current scope
 
-The `redline-git` crate provides a first, library-level Git change analysis API.
-A caller supplies before/after text snapshots for changed paths. Redline scans those
-snapshots in memory and compares keyed fingerprints to classify secret findings.
+The `redline-git` crate provides two ways to analyze Git changes:
+
+- A library API for caller-provided before/after snapshots.
+- `scan_staged_changes`, which reads the Git index and the corresponding `HEAD` blobs
+  directly from a local repository using Git subprocesses.
+
+The `redline-git` binary exposes `check-staged`, a small command suitable for a local
+pre-commit hook. It evaluates the staged index, not unstaged working-tree edits.
 
 It currently does **not**:
-- invoke the Git executable or parse Git diffs;
-- traverse a working tree or watch filesystem events;
-- install Git hooks or CI workflows automatically;
-- block commits or modify repository files;
-- identify which process or AI agent introduced a change.
-
-Those capabilities require explicit adapters and verified enforcement points.
+- watch filesystem events or monitor a repository continuously;
+- identify which process or AI agent introduced a change;
+- install hooks automatically;
+- scan binary or non-UTF-8 file content;
+- guarantee that a remote branch or CI pipeline is protected.
 
 ## Findings
 
 | Status | Meaning |
 | --- | --- |
-| `Introduced` | Fingerprint appears in the supplied after-snapshots, but not before. |
+| `Introduced` | Fingerprint appears in the staged snapshot, but not in `HEAD`. |
 | `Retained` | Fingerprint remains at the same path. |
-| `RelocatedOrCopied` | Fingerprint existed before and is now observed at a different path. |
-| `Removed` | Fingerprint existed before and is absent from all supplied after-snapshots. |
+| `RelocatedOrCopied` | Fingerprint existed in `HEAD`, but is now observed at another path. |
+| `Removed` | Fingerprint existed in `HEAD` and is absent from the staged snapshot. |
 
 A move and a copy cannot be distinguished from snapshots alone. The report therefore
-uses the combined status `RelocatedOrCopied`. The comparison is only as complete as
-the paths supplied by the caller. To detect a move/copy across files, pass both source
-and destination paths in the same call.
+uses the combined status `RelocatedOrCopied`. The current adapter expands renames into
+delete/add paths so keyed fingerprints can correlate the old and new locations.
 
-## Rust usage
+## CLI: staged pre-commit check
+
+Build or install the binary:
+
+```sh
+cargo install --path crates/redline-git
+```
+
+Provide a stable 32-byte key as 64 hexadecimal characters through the environment
+variable `REDLINE_FINGERPRINT_KEY`. Keep this key in an OS secret manager or a protected
+shell environment; do not commit it, put it in a tracked `.env` file, or print it in CI
+logs. A different key will produce different fingerprints and cannot correlate findings
+with previous scans.
+
+Run a staged scan manually:
+
+```sh
+REDLINE_FINGERPRINT_KEY="$YOUR_64_HEX_CHAR_KEY" redline-git check-staged
+```
+
+The command prints metadata-only findings. It exits with:
+- `0` when no newly introduced or relocated/copied secret is detected;
+- `1` when a new or relocated/copied secret is detected;
+- `2` when the scan cannot be completed safely (for example, Git is unavailable,
+  the index has unresolved merge entries, or staged text is not UTF-8).
+
+Existing secrets that remain at the same path are reported but do not currently block
+the commit. Removed findings are informational.
+
+### Optional local Git hook
+
+After installing the binary, create `.githooks/pre-commit` in the repository:
+
+```sh
+#!/bin/sh
+set -eu
+: "${REDLINE_FINGERPRINT_KEY:?REDLINE_FINGERPRINT_KEY must be configured}"
+exec redline-git check-staged
+```
+
+Then activate it locally:
+
+```sh
+chmod +x .githooks/pre-commit
+git config core.hooksPath .githooks
+```
+
+The hook runs only on machines where the user has configured this Git hook path, installed
+the binary, and made the key available to the Git process. It is not automatically
+installed for other contributors. On Windows, use Git Bash or an equivalent compatible
+shell for this example.
+
+## Rust library usage
 
 ```rust
-use redline_git::{analyze_changes, GitFileChange};
+use redline_git::scan_staged_changes;
 
 let key = [11_u8; 32]; // Example only; load a protected local key in production.
-let changes = vec![GitFileChange {
-    path: "config.env".into(),
-    before: None,
-    after: Some("TOKEN=synthetic-fixture-value".into()),
-}];
+let report = scan_staged_changes(".", &key)?;
 
-let report = analyze_changes(&changes, &key);
 for finding in report.findings {
     println!(
-        "{}:{} status={:?} rule={} fingerprint={}",
-        finding.path, finding.line, finding.status, finding.rule_id, finding.fingerprint
+        "{}:{} status={:?} fingerprint={}",
+        finding.path, finding.line, finding.status, finding.fingerprint
     );
 }
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ## Security and data handling
 
-- The caller supplies file contents; this crate does not retain them in its report.
+- Git blob contents are read into memory for scanning and are not included in reports.
 - Findings contain paths, line/column positions, rule metadata, and keyed fingerprints only.
 - The fingerprint key must be stable for intended correlation and protected outside Git.
 - A different key intentionally prevents correlation across environments.
-- Do not log input contents or attach source excerpts to security reports.
+- The adapter invokes Git with argument arrays and does not execute a shell command.
+- Current detection supports UTF-8 text only; non-UTF-8 staged content fails the scan
+  rather than being silently treated as clean.
 - A fingerprint is not encryption and does not make an exposed credential safe. Rotate
   credentials that may have been exposed.
 
-## Next integration steps
+## Remaining integration work
 
-A Git adapter can later obtain changed paths and snapshots from Git, while a pre-commit
-adapter can optionally evaluate findings before a local commit. Such an adapter must
-clearly distinguish advisory findings from an actual blocked commit. CI integration
-can provide a separate repository policy gate. None of these integrations is claimed
-by the current crate.
+The staged scanner is a local repository adapter and the CLI can serve as a manually
+configured local pre-commit gate. A future release can add a managed installer, CI
+integration, binary-aware scanning, and agent-specific attribution. None of those
+capabilities is claimed by the current implementation.
