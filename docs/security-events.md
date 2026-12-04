@@ -41,10 +41,10 @@ Batch adapters append a zero-based item index to the prefix. Reusing the same pr
 retry produces the same event IDs and allows the `EventLedger` to deduplicate delivery.
 
 The in-memory `EventLedger` validates events, rejects invalid schema/required fields,
-deduplicates by event ID, and supports basic kind/severity filtering. It is intentionally
-not durable storage. A future persistence adapter can implement retention, pagination,
-tenant isolation, and transactional ingestion without coupling the event contract to a
-specific database.
+deduplicates by event ID, and supports basic kind/severity filtering. The optional
+`redline-events-sqlite` adapter adds durable storage, transactional batch ingestion,
+event-ID deduplication, indexed filters, pagination, and explicit retention without
+coupling the event contract to a specific database.
 
 ## Policy and enforcement semantics
 
