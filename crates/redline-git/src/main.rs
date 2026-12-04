@@ -1,4 +1,4 @@
-use redline_git::{scan_staged_changes, ChangeStatus};
+use redline_git::{scan_staged_changes, watch_repository, ChangeStatus, WatchOptions};\nuse std::time::Duration;
 use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
