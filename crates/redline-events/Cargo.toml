@@ -1,0 +1,16 @@
+[package]
+name = "redline-events"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Normalized metadata-only security event engine for Redline"
+
+[dependencies]
+redline-core = { path = "../redline-core" }
+redline-detection = { path = "../redline-detection" }
+redline-lineage = { path = "../redline-lineage" }
+redline-git = { path = "../redline-git" }
+
+[lints]
+workspace = true
