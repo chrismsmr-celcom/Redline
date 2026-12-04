@@ -23,7 +23,10 @@ fn run() -> Result<bool, String> {
         }
     }
 
-    let repository = args.next().map(PathBuf::from).unwrap_or(env::current_dir().map_err(|e| e.to_string())?);
+    let repository = args
+        .next()
+        .map(PathBuf::from)
+        .unwrap_or(env::current_dir().map_err(|e| e.to_string())?);
     if args.next().is_some() {
         return Err("too many arguments".to_owned());
     }
@@ -32,10 +35,14 @@ fn run() -> Result<bool, String> {
         .map_err(|_| "REDLINE_FINGERPRINT_KEY must contain 64 hexadecimal characters".to_owned())?;
     let fingerprint_key = parse_key(&key)?;
 
-    let report = scan_staged_changes(repository, &fingerprint_key)
-        .map_err(|error| error.to_string())?;
+    let report =
+        scan_staged_changes(repository, &fingerprint_key).map_err(|error| error.to_string())?;
 
-    println!("REDLINE staged scan: {} file(s), {} finding(s)", report.scanned_files, report.findings.len());
+    println!(
+        "REDLINE staged scan: {} file(s), {} finding(s)",
+        report.scanned_files,
+        report.findings.len()
+    );
     let mut should_block = false;
     for finding in report.findings {
         println!(
@@ -47,7 +54,10 @@ fn run() -> Result<bool, String> {
             finding.rule_id,
             finding.fingerprint
         );
-        if matches!(finding.status, ChangeStatus::Introduced | ChangeStatus::RelocatedOrCopied) {
+        if matches!(
+            finding.status,
+            ChangeStatus::Introduced | ChangeStatus::RelocatedOrCopied
+        ) {
             should_block = true;
         }
     }
