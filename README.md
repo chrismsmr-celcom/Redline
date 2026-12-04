@@ -24,8 +24,9 @@ external LLM, or remote policy service.
 > **Project status:** early development. The repository includes the initial Rust core,
 > deterministic policy evaluator, in-memory taint/provenance registry, metadata-only
 > storage contract, SQLite persistence adapter, secret detection crate, detection-to-lineage
-> bridge, and Git snapshot analysis library, staged Git adapter, and pre-commit check CLI. Continuous
-> repository monitoring, agent integrations, dashboard, and PostgreSQL storage are not yet implemented.
+> bridge, Git snapshot analysis, staged-index scanning, and a polling working-tree watcher
+> with optional JSONL event history. Native filesystem notifications, agent integrations,
+> dashboard, and PostgreSQL storage are not yet implemented.
 
 ## Why Redline
 
@@ -128,7 +129,7 @@ hook installation, bindings, dashboard, and agent integrations remain under deve
 | Initial secret detection catalogue | Implemented; coverage is not exhaustive |
 | SQLite adapter | Implemented |
 | Git snapshot analysis library | Initial implementation |
-| Polling Git working-tree watcher | Initial implementation |\n| Native filesystem watcher and managed hook installer | Planned |
+| Polling Git working-tree watcher | Initial implementation |
 | PostgreSQL adapter | Planned |
 | Python and Node.js bindings | Planned |
 | Stable C ABI | Planned |
