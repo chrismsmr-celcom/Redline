@@ -2,7 +2,7 @@
 //!
 //! The library can analyze caller-provided snapshots or read staged snapshots from a
 //! local Git repository. The companion CLI exposes an optional pre-commit check.
-//! No raw file contents or matched secret values are included in reports.
+//! No raw file contents or matched secret values are included in reports.\n\nmod watch;\npub use watch::{watch_repository, WatchEvent, WatchOptions};
 
 use redline_detection::{scan_text, Confidence, SecretKind};
 use std::collections::{HashMap, HashSet};
