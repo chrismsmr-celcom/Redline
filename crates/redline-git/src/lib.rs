@@ -223,7 +223,10 @@ mod tests {
             &[change("config.env", Some(&old), Some(&old))],
             &other_key,
         );
-        assert_ne!(before.findings[0].fingerprint, after.findings[0].fingerprint);
+        assert_ne!(
+            before.findings[0].fingerprint,
+            after.findings[0].fingerprint
+        );
     }
 
     #[test]
