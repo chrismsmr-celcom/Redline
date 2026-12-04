@@ -119,6 +119,8 @@ hook installation, bindings, dashboard, and agent integrations remain under deve
   versioned metadata-only events; includes an in-memory ledger with validation and ID deduplication.
 - `redline-events-sqlite`: persists normalized events with ID deduplication, indexed filters,
   pagination, explicit retention, and integrity checks.
+- `redline-api`: authenticated loopback HTTP service for event ingestion, filtering, and
+  statistics, with bounded request bodies and per-client rate limiting.
 - Tests for detection, idempotent ingestion, cross-location correlation, and graph queries.
 - GitHub Actions checks for formatting, linting, tests, and Rust documentation.
 
@@ -139,7 +141,7 @@ hook installation, bindings, dashboard, and agent integrations remain under deve
 | PostgreSQL adapter | Planned |
 | Python and Node.js bindings | Planned |
 | Stable C ABI | Planned |
-| Optional local service | Planned |
+| Authenticated loopback event API | Initial implementation |
 | Dashboard | Planned |
 | Claude Code, Codex, Cursor and MCP adapters | Planned |
 
@@ -180,6 +182,7 @@ applicable, and documentation in the same change.
 - [Git change monitoring](docs/git-monitoring.md)
 - [Security Event Engine](docs/security-events.md)
 - [Persistent Event Store](docs/event-store.md)
+- [Local Security API](docs/local-api.md)
 - [API contracts](docs/api-contracts.md)
 - [Storage design](docs/storage.md)
 - [Telemetry](docs/telemetry.md)
