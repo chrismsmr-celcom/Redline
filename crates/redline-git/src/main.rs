@@ -77,8 +77,8 @@ fn run() -> Result<bool, String> {
         return Ok(false);
     }
 
-    let report = scan_staged_changes(repository, &fingerprint_key)
-        .map_err(|error| error.to_string())?;
+    let report =
+        scan_staged_changes(repository, &fingerprint_key).map_err(|error| error.to_string())?;
     println!(
         "REDLINE staged scan: {} file(s), {} finding(s)",
         report.scanned_files,
