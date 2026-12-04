@@ -108,10 +108,18 @@ impl EventContext {
         if self.integration_id.trim().is_empty() {
             return Err(EventValidationError::MissingIntegrationId);
         }
-        if self.agent_id.as_ref().is_some_and(|value| value.trim().is_empty()) {
+        if self
+            .agent_id
+            .as_ref()
+            .is_some_and(|value| value.trim().is_empty())
+        {
             return Err(EventValidationError::EmptyAgentId);
         }
-        if self.session_id.as_ref().is_some_and(|value| value.trim().is_empty()) {
+        if self
+            .session_id
+            .as_ref()
+            .is_some_and(|value| value.trim().is_empty())
+        {
             return Err(EventValidationError::EmptySessionId);
         }
         Ok(())
@@ -380,7 +388,10 @@ impl EventLedger {
     }
 
     pub fn by_kind(&self, kind: EventKind) -> Vec<&SecurityEvent> {
-        self.events.iter().filter(|event| event.kind == kind).collect()
+        self.events
+            .iter()
+            .filter(|event| event.kind == kind)
+            .collect()
     }
 
     pub fn by_severity(&self, minimum: Severity) -> Vec<&SecurityEvent> {
@@ -487,8 +498,14 @@ mod tests {
     #[test]
     fn ledger_validates_and_deduplicates_event_ids() {
         let mut ledger = EventLedger::default();
-        assert_eq!(ledger.ingest(sample_event("event-1")).unwrap(), IngestResult::Inserted);
-        assert_eq!(ledger.ingest(sample_event("event-1")).unwrap(), IngestResult::Duplicate);
+        assert_eq!(
+            ledger.ingest(sample_event("event-1")).unwrap(),
+            IngestResult::Inserted
+        );
+        assert_eq!(
+            ledger.ingest(sample_event("event-1")).unwrap(),
+            IngestResult::Duplicate
+        );
         assert_eq!(ledger.len(), 1);
     }
 
@@ -512,7 +529,10 @@ mod tests {
     fn event_context_requires_stable_ids() {
         let mut value = context("batch");
         value.integration_id.clear();
-        assert_eq!(value.validate(), Err(EventValidationError::MissingIntegrationId));
+        assert_eq!(
+            value.validate(),
+            Err(EventValidationError::MissingIntegrationId)
+        );
     }
 
     #[test]
@@ -522,8 +542,8 @@ mod tests {
             action: DecisionAction::Block,
             reason: ReasonCode::SecretToUntrustedDestination,
         };
-        let event = event_from_decision(&decision, "network:api.example", &context("policy"))
-            .unwrap();
+        let event =
+            event_from_decision(&decision, "network:api.example", &context("policy")).unwrap();
         assert_eq!(event.outcome, EventOutcome::Blocked);
         assert_eq!(event.source, EventSource::PolicyEngine);
         assert!(matches!(event.data, EventData::Policy { .. }));
