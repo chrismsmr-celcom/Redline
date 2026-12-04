@@ -157,15 +157,15 @@ impl SqliteEventStore {
                 inserted += statement
                     .execute(params![
                         event.event_id,
-                    event.timestamp_unix_ms as i64,
-                    source_name(event.source),
-                    kind_name(event.kind),
-                    severity_rank(event.severity),
-                    outcome_name(event.outcome),
-                    event.integration_id,
-                    event.agent_id,
-                    event.session_id,
-                    event.resource,
+                        event.timestamp_unix_ms as i64,
+                        source_name(event.source),
+                        kind_name(event.kind),
+                        severity_rank(event.severity),
+                        outcome_name(event.outcome),
+                        event.integration_id,
+                        event.agent_id,
+                        event.session_id,
+                        event.resource,
                         payload
                     ])
                     .map_err(backend)?;
