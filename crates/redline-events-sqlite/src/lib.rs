@@ -208,14 +208,14 @@ impl SqliteEventStore {
         let rows = statement
             .query_map(
                 params![
-            query.integration_id,
-            query.agent_id,
-            query.session_id,
-            query.kind.map(kind_name),
-            minimum,
-            since,
-            until,
-            i64::from(limit),
+                    query.integration_id,
+                    query.agent_id,
+                    query.session_id,
+                    query.kind.map(kind_name),
+                    minimum,
+                    since,
+                    until,
+                    i64::from(limit),
                     offset
                 ],
                 |row| row.get::<_, String>(0),
