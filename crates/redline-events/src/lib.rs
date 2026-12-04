@@ -10,12 +10,14 @@ use redline_git::{ChangeStatus, WatchEvent};
 use redline_lineage::SecretObservation;
 use std::collections::HashSet;
 use std::fmt;
+use serde::{Deserialize, Serialize};
 
 /// Current version of the normalized security event schema.
 pub const CURRENT_SECURITY_EVENT_SCHEMA_VERSION: u16 = 1;
 
 /// Component that produced the observation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum EventSource {
     Detection,
     Lineage,
@@ -24,7 +26,8 @@ pub enum EventSource {
 }
 
 /// Normalized category for dashboards, alert routing, and aggregation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum EventKind {
     SecretDetected,
     SecretObserved,
@@ -33,7 +36,8 @@ pub enum EventKind {
 }
 
 /// Severity is a triage hint, not a statement that an operation was blocked.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Severity {
     Info,
     Low,
@@ -43,7 +47,8 @@ pub enum Severity {
 }
 
 /// What the producing component actually did or observed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum EventOutcome {
     Observed,
     Allowed,
@@ -52,7 +57,8 @@ pub enum EventOutcome {
 }
 
 /// Typed metadata payload. No variant can contain a source excerpt or raw secret.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum EventData {
     Detection {
         rule_id: String,
@@ -131,7 +137,8 @@ impl EventContext {
 }
 
 /// One normalized security event.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SecurityEvent {
     pub schema_version: u16,
     pub event_id: String,
