@@ -11,3 +11,7 @@ redline-detection = { path = "../redline-detection" }
 
 [lints]
 workspace = true
+
+[[bin]]
+name = "redline-git"
+path = "src/main.rs"
