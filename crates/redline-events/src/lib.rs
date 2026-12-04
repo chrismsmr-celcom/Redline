@@ -544,6 +544,70 @@ mod tests {
     }
 
     #[test]
+    fn detector_findings_become_normalized_events() {
+        let report = DetectionReport {
+            catalogue_version: "1",
+            source: "src/config.rs".to_owned(),
+            scanned_bytes: 120,
+            findings: vec![redline_detection::DetectionFinding {
+                rule_id: "github-token",
+                kind: SecretKind::GitHubToken,
+                confidence: Confidence::High,
+                source: "src/config.rs".to_owned(),
+                line: 8,
+                column: 4,
+                byte_start: 10,
+                byte_end: 30,
+                fingerprint: "keyed-fingerprint".to_owned(),
+            }],
+        };
+        let events = events_from_detection(&report, &context("detect-batch")).unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].kind, EventKind::SecretDetected);
+        assert_eq!(events[0].source, EventSource::Detection);
+        assert_eq!(events[0].resource, "src/config.rs");
+    }
+
+    #[test]
+    fn lineage_observations_become_normalized_events() {
+        let observation = SecretObservation {
+            rule_id: "github-token",
+            kind: SecretKind::GitHubToken,
+            confidence: Confidence::High,
+            fingerprint: "keyed-fingerprint".to_owned(),
+            taint_id: redline_core::TaintId("secret:abc".to_owned()),
+            location: "src/config.rs#L8:C4".to_owned(),
+            newly_recorded: true,
+        };
+        let events = events_from_lineage(&[observation], &context("lineage-batch")).unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].kind, EventKind::SecretObserved);
+        assert_eq!(events[0].source, EventSource::Lineage);
+    }
+
+    #[test]
+    fn git_watcher_findings_become_normalized_events() {
+        let watch_event = WatchEvent {
+            observed_at_unix_ms: 1_735_000_000_000,
+            actor: Some("editor-session".to_owned()),
+            finding: redline_git::GitSecretFinding {
+                path: "src/config.rs".to_owned(),
+                line: 8,
+                column: 4,
+                rule_id: "github-token",
+                kind: SecretKind::GitHubToken,
+                confidence: Confidence::High,
+                fingerprint: "keyed-fingerprint".to_owned(),
+                status: ChangeStatus::Introduced,
+            },
+        };
+        let event = event_from_git_watch(&watch_event, &context("git-event")).unwrap();
+        assert_eq!(event.kind, EventKind::GitSecretChanged);
+        assert_eq!(event.source, EventSource::GitWatcher);
+        assert_eq!(event.timestamp_unix_ms, watch_event.observed_at_unix_ms as u64);
+    }
+
+    #[test]
     fn decision_events_distinguish_policy_from_enforcement() {
         let decision = Decision {
             event_id: "agent-event-1".to_owned(),
